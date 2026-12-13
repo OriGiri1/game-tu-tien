@@ -4126,6 +4126,96 @@
       });
     }
 
+    /**
+     * BĂNG: 1 đám băng — nhiều tinh thể lục giác khúc xạ bay toả ra từ thanh đại kiếm rồi hội tụ vào địch,
+     * kéo vệt sương lạnh, vỡ vụn tung bụi băng khi trúng.
+     */
+    _spawnIceShardCluster(start, targetGetter, onHit, comboIdx) {
+      const root = new THREE.Group();
+      this.scene.add(root);
+      const M = Game.Models.createIceMaterials();
+      M.crystal.envMap = Game.envMap || null;
+      M.crystal.envMapIntensity = 1.4;
+      const trail = this._createTrail('ice', 140, { mode: 1, coreHex: 0xf2fdff, edgeHex: 0x8fd8ff });
+      root.add(trail.sys.points);
+
+      const tgt0 = targetGetter().clone();
+      const fwd = new THREE.Vector3().subVectors(tgt0, start);
+      const dist = Math.max(1.5, fwd.length());
+      fwd.normalize();
+      const side = new THREE.Vector3(fwd.z, 0, -fwd.x).normalize();
+      const up = new THREE.Vector3(0, 1, 0);
+      const count = comboIdx % 3 === 2 ? 18 : 13;
+      const flight = THREE.MathUtils.clamp(dist / 16, 0.22, 0.5);
+      const shards = [];
+      for (let i = 0; i < count; i++) {
+        const r = 0.035 + Math.random() * 0.05;
+        const h = 0.22 + Math.random() * 0.4;
+        const m = new THREE.Mesh(Game.Models.createIceCrystalGeo(r, h), M.crystal);
+        m.geometry.translate(0, -h * 0.5, 0);
+        const spreadA = (Math.random() - 0.5) * 2.2;
+        const spreadB = (Math.random() - 0.5) * 1.4;
+        shards.push({
+          m,
+          delay: Math.random() * 0.09,
+          // điểm bay vòng ra ngoài (toả hình nón) rồi hội tụ về mục tiêu
+          ctrl: new THREE.Vector3().copy(start).addScaledVector(fwd, dist * 0.45).addScaledVector(side, spreadA).addScaledVector(up, 0.4 + spreadB),
+          jitter: new THREE.Vector3((Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.7, (Math.random() - 0.5) * 0.5),
+          spin: (Math.random() - 0.5) * 10,
+          done: false,
+        });
+        m.position.copy(start);
+        m.scale.setScalar(0.01);
+        root.add(m);
+      }
+      const vfx = this;
+      const p = new THREE.Vector3();
+      const q = new THREE.Vector3();
+      const dir = new THREE.Vector3();
+      const yAxis = new THREE.Vector3(0, 1, 0);
+      let hit = false;
+      return this._add({
+        obj: root,
+        age: 0,
+        duration: flight + 0.75,
+        update(dt) {
+          const tgt = targetGetter();
+          for (let i = 0; i < shards.length; i++) {
+            const s = shards[i];
+            const t = (this.age - s.delay) / flight;
+            if (t <= 0) continue;
+            if (t >= 1) {
+              if (!s.done) {
+                s.done = true;
+                s.m.position.copy(tgt).add(s.jitter);
+                vfx._emitTrail(trail, 4, s.m.position, 0.2, (v) => v.set((Math.random() - 0.5) * 2.4, Math.random() * 1.2, (Math.random() - 0.5) * 2.4), [0.4, 0.8], [0.3, 0.55]);
+                if (!hit) {
+                  hit = true;
+                  vfx.spawnParticleBurst(tgt, 0xd8f6ff, 30, 5, 0.18, 0.6);
+                  vfx.spawnShockwave(tgt, 0x8fd8ff, 1.5, 0.4);
+                  if (onHit) onHit();
+                }
+              }
+              // găm vào rồi vỡ vụn tan biến
+              const k = Math.max(0, 1 - (this.age - s.delay - flight) / 0.35);
+              s.m.scale.setScalar(Math.max(0.001, k));
+              continue;
+            }
+            // Bezier bậc 2: start → ctrl → tgt (+ lệch nhẹ để các mảnh găm toả quanh mục tiêu)
+            const u = 1 - t;
+            p.copy(start).multiplyScalar(u * u).addScaledVector(s.ctrl, 2 * u * t).addScaledVector(q.copy(tgt).add(s.jitter), t * t);
+            dir.subVectors(p, s.m.position);
+            s.m.position.copy(p);
+            if (dir.lengthSq() > 1e-8) s.m.quaternion.setFromUnitVectors(yAxis, dir.normalize());
+            s.m.rotateY(s.spin * this.age);
+            s.m.scale.setScalar(Math.min(1, t * 5));
+            if (Math.random() < 0.6) vfx._emitTrail(trail, 1, p, 0.05, (v) => v.set((Math.random() - 0.5) * 0.3, -0.2 - Math.random() * 0.4, (Math.random() - 0.5) * 0.3), [0.35, 0.7], [0.18, 0.32]);
+          }
+          vfx._tickTrail(trail, dt, 0.6, 1.4);
+        },
+      });
+    }
+
     clearAll() {
       for (let i = 0; i < this.effects.length; i++) {
         this._disposeObject(this.effects[i].obj);

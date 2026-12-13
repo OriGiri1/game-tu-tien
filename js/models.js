@@ -1010,6 +1010,90 @@
     return geo;
   }
 
+  /** Tinh thể băng thật: lăng trụ lục giác + chóp nhọn 2 đầu, mặt phẳng phẳng (flat) để bắt sáng từng mặt */
+  function createIceCrystalGeo(r, h) {
+    const pts = [
+      new THREE.Vector2(0.0001, 0),
+      new THREE.Vector2(r * 0.8, h * 0.1),
+      new THREE.Vector2(r, h * 0.22),
+      new THREE.Vector2(r * 0.92, h * 0.72),
+      new THREE.Vector2(0.0001, h),
+    ];
+    const geo = new THREE.LatheGeometry(pts, 6).toNonIndexed();
+    geo.computeVertexNormals();
+    return geo;
+  }
+
+  /** Sương giá procedural: hạt muối băng + vân nứt li ti (dùng cho bump/roughness của giáp & kiếm băng) */
+  function createFrostTexture() {
+    if (_texCache.frost) return _texCache.frost;
+    const S = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = S;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#7a7a7a';
+    ctx.fillRect(0, 0, S, S);
+    for (let i = 0; i < 2600; i++) {
+      const v = 120 + Math.random() * 135;
+      ctx.fillStyle = 'rgba(' + v + ',' + v + ',' + v + ',' + (0.25 + Math.random() * 0.5) + ')';
+      const s = Math.random() < 0.9 ? 1 : 2;
+      ctx.fillRect(Math.random() * S, Math.random() * S, s, s);
+    }
+    ctx.strokeStyle = 'rgba(230,230,230,0.35)';
+    for (let k = 0; k < 40; k++) {
+      let x = Math.random() * S, y = Math.random() * S;
+      ctx.lineWidth = 0.6 + Math.random();
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      for (let j = 0; j < 4; j++) {
+        x += (Math.random() - 0.5) * 40;
+        y += (Math.random() - 0.5) * 40;
+        ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    _texCache.frost = tex;
+    return tex;
+  }
+
+  function createIceMaterials() {
+    const frost = createFrostTexture();
+    const steel = new THREE.MeshPhysicalMaterial({
+      color: 0x8fc0de,
+      metalness: 0.88,
+      roughness: 0.3,
+      roughnessMap: frost,
+      bumpMap: frost,
+      bumpScale: 0.6,
+      clearcoat: 0.7,
+      clearcoatRoughness: 0.25,
+      emissive: 0x0f3a5a,
+      emissiveIntensity: 0.35,
+    });
+    steel.userData.envIntensity = 1.15;
+    const trim = new THREE.MeshPhysicalMaterial({ color: 0xe8f6ff, metalness: 1.0, roughness: 0.16, clearcoat: 1.0 });
+    trim.userData.envIntensity = 1.3;
+    const crystal = new THREE.MeshPhysicalMaterial({
+      color: 0xd6f6ff,
+      metalness: 0.0,
+      roughness: 0.06,
+      transmission: 0.92,
+      thickness: 0.18,
+      ior: 1.31,
+      attenuationColor: new THREE.Color(0x5cc8ff),
+      attenuationDistance: 0.25,
+      clearcoat: 1.0,
+      emissive: 0x2a8fd0,
+      emissiveIntensity: 0.4,
+      flatShading: true,
+    });
+    crystal.userData.envIntensity = 1.5;
+    const rune = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.35, 1.25, 1.7) });
+    return { steel, trim, crystal, rune };
+  }
+
   /**
    * Lưỡi kiếm sắc thật: quét mặt cắt (1 lưỡi: hình thấu kính vát; 2 lưỡi: hình thoi có sống giữa)
    * dọc sống kiếm cong, mặt phẳng từng mặt (flat) để các đường mài bắt sáng sắc nét.
@@ -2034,71 +2118,78 @@
       group.userData.tipOffset = new THREE.Vector3(0, 1.3, 0);
       group.userData.staffSeed = spiritSeed;
     } else if (weaponType === 'greatsword') {
-      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.038, 0.48, 12), bladeMat);
-      const guard = new THREE.Mesh(
-        createExtrudedBlade([
-          [-0.38, 0.20], [-0.14, 0.36], [0, 0.29], [0.14, 0.36], [0.38, 0.20], [0.20, 0.15], [-0.20, 0.15],
-        ], 0.050, 0.012),
-        bladeMat
-      );
-      const blade = new THREE.Mesh(
-        createExtrudedBlade([
-          [-0.14, 0.26], [0.14, 0.26], [0.18, 1.08], [0.14, 1.84], [0, 2.38], [-0.14, 1.84], [-0.18, 1.08],
-        ], 0.028, 0.014),
-        bladeMat
-      );
-      const crystalCore = new THREE.Mesh(
-        createExtrudedBlade([
-          [-0.042, 0.36], [0.042, 0.36], [0.062, 1.10], [0, 2.12], [-0.062, 1.10],
-        ], 0.038, 0.008),
-        glowMat
-      );
-      // Hàn khí cực mạnh bao bọc và tỏa ra quanh đại kiếm băng
-      const iceColdAura = new THREE.Group();
-      const frostSheath = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.14, 0.24, 2.05, 10, 1, true),
-        new THREE.MeshBasicMaterial({
-          color: 0xbcf4ff,
-          transparent: true,
-          opacity: 0.42,
-          side: THREE.DoubleSide,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-        })
-      );
-      frostSheath.position.y = 1.32;
-      const frostCoreMist = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.24, 0.34, 1.95, 10, 1, true),
-        new THREE.MeshBasicMaterial({
-          color: 0xffffff,
-          transparent: true,
-          opacity: 0.24,
-          side: THREE.DoubleSide,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-        })
-      );
-      frostCoreMist.position.y = 1.32;
-      const frostSpikes = [];
-      for (let k = 0; k < 4; k++) {
-        const sp = new THREE.Mesh(
-          new THREE.ConeGeometry(0.055, 0.34, 4),
-          new THREE.MeshBasicMaterial({
-            color: 0xd9fbff,
-            transparent: true,
-            opacity: 0.72,
-            blending: THREE.AdditiveBlending,
-          })
-        );
-        sp.position.set((k % 2 === 0 ? 1 : -1) * 0.16, 0.65 + k * 0.38, 0);
-        sp.rotation.z = (k % 2 === 0 ? -1 : 1) * 0.65;
-        iceColdAura.add(sp);
-        frostSpikes.push(sp);
+      // Hàn Sương Trọng Kiếm: lưỡi to bản 2 cạnh mặt vát, thép phủ sương, rãnh phù văn băng phát sáng,
+      // tinh thể băng mọc dọc 2 mép lưỡi, chắn kiếm cánh băng, mảnh hàn tinh xoay quanh thân kiếm.
+      const M = createIceMaterials();
+      const bladeGeo = createSharpBladeGeo({
+        length: 1.85, width: 0.3, thickness: 0.042, baseY: 0.27, curve: 0, taper: 0.18, tipStart: 0.82, doubleEdge: true, segments: 40,
+      });
+      const blade = new THREE.Mesh(bladeGeo, M.steel);
+      const runePts = [];
+      for (let i = 0; i <= 14; i++) runePts.push(bladeGeo.userData.spineAt(0.05 + (i / 14) * 0.72, new THREE.Vector3()));
+      const runeF = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(runePts), 40, 0.007, 6), M.rune);
+      runeF.position.z = 0.03;
+      const runeB = runeF.clone();
+      runeB.position.z = -0.03;
+      const edgeR = createBladeEdgeGlow(bladeGeo, 0.004, M.trim, 0.02, 0.99);
+      const edgeL = edgeR.clone();
+      edgeL.scale.x = -1;
+      group.add(blade, runeF, runeB, edgeR, edgeL);
+      // tinh thể băng mọc chĩa ra từ 2 mép lưỡi
+      const tmpE = new THREE.Vector3();
+      for (let k = 0; k < 9; k++) {
+        const t = 0.1 + k * 0.085;
+        const s = k % 2 ? 1 : -1;
+        bladeGeo.userData.edgeAt(t, tmpE);
+        const c = new THREE.Mesh(createIceCrystalGeo(0.022 + (k % 3) * 0.006, 0.12 + (k % 3) * 0.05), M.crystal);
+        c.position.set(tmpE.x * s, tmpE.y, 0);
+        c.rotation.z = -s * (0.9 + (k % 3) * 0.2);
+        group.add(c);
       }
-      iceColdAura.add(frostSheath, frostCoreMist);
+      // chắn kiếm: 2 cánh băng + khung bạc + ngọc hàn tinh
+      const guard = new THREE.Mesh(
+        createExtrudedBlade([[-0.36, 0.2], [-0.14, 0.33], [0, 0.28], [0.14, 0.33], [0.36, 0.2], [0.2, 0.15], [-0.2, 0.15]], 0.05, 0.012),
+        M.steel
+      );
+      const guardTrim = new THREE.Mesh(
+        createExtrudedBlade([[-0.34, 0.205], [-0.14, 0.325], [0, 0.285], [0.14, 0.325], [0.34, 0.205], [0.2, 0.19], [-0.2, 0.19]], 0.056, 0.004),
+        M.trim
+      );
+      [-1, 1].forEach((s) => {
+        const wing = new THREE.Mesh(createIceCrystalGeo(0.035, 0.26), M.crystal);
+        wing.position.set(s * 0.3, 0.22, 0);
+        wing.rotation.z = -s * 1.25;
+        group.add(wing);
+      });
+      const gem = new THREE.Mesh(createIceCrystalGeo(0.04, 0.12), M.crystal);
+      gem.position.set(0, 0.2, 0.03);
+      gem.rotation.x = Math.PI / 2;
+      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.033, 0.037, 0.46, 16), new THREE.MeshStandardMaterial({ color: 0x1a2c3d, roughness: 0.6 }));
+      for (let w = 0; w < 8; w++) {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.037, 0.006, 6, 18), M.trim);
+        ring.rotation.x = Math.PI / 2;
+        ring.position.y = -0.2 + w * 0.055;
+        group.add(ring);
+      }
+      const pommel = new THREE.Mesh(createIceCrystalGeo(0.045, 0.14), M.crystal);
+      pommel.rotation.x = Math.PI;
+      pommel.position.y = -0.24;
+      group.add(guard, guardTrim, gem, grip, pommel);
+
+      // hàn khí: mảnh tinh thể nhỏ xoay quanh thân kiếm (nhóm iceColdAura được rig xoay theo trục kiếm)
+      const iceColdAura = new THREE.Group();
+      for (let k = 0; k < 7; k++) {
+        const a = (k / 7) * Math.PI * 2;
+        const sh = new THREE.Mesh(createIceCrystalGeo(0.012, 0.06), M.crystal);
+        sh.position.set(Math.cos(a) * 0.24, 0.5 + k * 0.2, Math.sin(a) * 0.24);
+        sh.rotation.set(a, a * 2, 0.6);
+        iceColdAura.add(sh);
+      }
+      group.add(iceColdAura);
       group.userData.iceColdAura = iceColdAura;
-      group.add(grip, guard, blade, crystalCore, iceColdAura);
-      group.userData.tipOffset = new THREE.Vector3(0, 2.40, 0);
+      group.userData.bladeGeo = bladeGeo;
+      group.userData.bladeEmitFrost = true;
+      group.userData.tipOffset = bladeGeo.userData.edgeAt(1, new THREE.Vector3());
     } else if (weaponType === 'hammer') {
       const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.042, 1.94, 12), bladeMat);
       handle.position.y = 0.50;
@@ -2591,22 +2682,13 @@
    * BĂNG DPS: Gắn bộ Chiến Giáp Hàn Sương tinh xảo bao quanh cơ thể (ngực, vai, eo, cẳng tay, ống chân & mũ giáp)
    */
   function attachIceBattleArmor(parts) {
-    const armorSteelMat = new THREE.MeshStandardMaterial({
-      color: 0x62add4,
-      emissive: 0x1c5980,
-      emissiveIntensity: 0.42,
-      roughness: 0.18,
-      metalness: 0.78,
-    });
-    const frostCrystalMat = new THREE.MeshStandardMaterial({
-      color: 0xdff9ff,
-      emissive: 0x5cd8ff,
-      emissiveIntensity: 0.92,
-      roughness: 0.10,
-      metalness: 0.35,
-    });
+    // Chiến giáp Hàn Sương: thép phủ sương giá (bump/roughness thật), viền bạc, tinh thể băng khúc xạ ánh sáng
+    const M = createIceMaterials();
+    const armorSteelMat = M.steel;
+    const frostCrystalMat = M.crystal;
+    const crystal = (r, h) => new THREE.Mesh(createIceCrystalGeo(r, h), frostCrystalMat);
 
-    // 1. Giáp ngực nhiều tầng & lõi hàn tinh
+    // 1. Giáp ngực 2 lớp + viền bạc + lõi hàn tinh + 2 vây tinh thể sau lưng
     const breastPlate = new THREE.Mesh(
       createExtrudedBlade([
         [-0.21, 0.35], [0.21, 0.35], [0.24, 0.22], [0.16, 0.08],
@@ -2615,75 +2697,101 @@
       armorSteelMat
     );
     breastPlate.position.set(0, 0.03, 0.155);
-    const chestCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.055, 0), frostCrystalMat);
-    chestCore.scale.set(0.85, 1.35, 0.55);
-    chestCore.position.set(0, 0.24, 0.215);
-    const backFinL = new THREE.Mesh(new THREE.ConeGeometry(0.048, 0.36, 4), frostCrystalMat);
-    backFinL.position.set(-0.14, 0.34, -0.17);
-    backFinL.rotation.z = 0.42;
-    backFinL.rotation.x = -0.25;
-    const backFinR = backFinL.clone();
-    backFinR.position.x = 0.14;
-    backFinR.rotation.z = -0.42;
-    parts.torso.add(breastPlate, chestCore, backFinL, backFinR);
+    const upperPlate = new THREE.Mesh(
+      createExtrudedBlade([[-0.17, 0.36], [0.17, 0.36], [0.19, 0.27], [0.0, 0.2], [-0.19, 0.27]], 0.03, 0.008),
+      M.trim
+    );
+    upperPlate.position.set(0, 0.03, 0.2);
+    const chestCore = crystal(0.045, 0.16);
+    chestCore.position.set(0, 0.17, 0.225);
+    const chestRune = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.006, 6, 6), M.rune);
+    chestRune.position.set(0, 0.25, 0.224);
+    const backFinL = crystal(0.04, 0.38);
+    backFinL.position.set(-0.12, 0.2, -0.16);
+    backFinL.rotation.set(-0.35, 0, 0.42);
+    const backFinR = crystal(0.04, 0.38);
+    backFinR.position.set(0.12, 0.2, -0.16);
+    backFinR.rotation.set(-0.35, 0, -0.42);
+    const backFinC = crystal(0.032, 0.28);
+    backFinC.position.set(0, 0.22, -0.17);
+    backFinC.rotation.x = -0.4;
+    parts.torso.add(breastPlate, upperPlate, chestCore, chestRune, backFinL, backFinR, backFinC);
 
-    // 2. Giáp vai 2 tầng nhọn + gai băng & giáp cẳng tay
     ['L', 'R'].forEach((sideKey) => {
       const sign = sideKey === 'L' ? -1 : 1;
-      const paul1 = new THREE.Mesh(
-        createExtrudedBlade([
-          [-0.03 * sign, 0.09], [0.16 * sign, 0.12], [0.21 * sign, 0.01],
-          [0.12 * sign, -0.07], [-0.03 * sign, 0.0],
-        ], 0.17, 0.016),
-        armorSteelMat
-      );
+      // 2. Giáp vai 2 tầng (tầng trên lớn + tầng dưới chồng mép) + cụm gai băng
+      const paulShape = [
+        [-0.03 * sign, 0.09], [0.16 * sign, 0.12], [0.21 * sign, 0.01],
+        [0.12 * sign, -0.07], [-0.03 * sign, 0.0],
+      ];
+      const paul1 = new THREE.Mesh(createExtrudedBlade(paulShape, 0.17, 0.016), armorSteelMat);
       paul1.position.set(sign * 0.02, 0.045, 0);
-      const iceHorn = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.22, 4), frostCrystalMat);
-      iceHorn.position.set(sign * 0.15, 0.16, 0);
-      iceHorn.rotation.z = -sign * 0.52;
-      parts['shoulder' + sideKey].add(paul1, iceHorn);
+      const paul2 = new THREE.Mesh(createExtrudedBlade(paulShape, 0.15, 0.014), armorSteelMat);
+      paul2.scale.setScalar(0.86);
+      paul2.position.set(sign * 0.045, -0.035, 0);
+      paul2.rotation.z = -sign * 0.22;
+      const paulTrim = new THREE.Mesh(createExtrudedBlade(paulShape, 0.176, 0.004), M.trim);
+      paulTrim.scale.set(1.02, 0.22, 1);
+      paulTrim.position.set(sign * 0.02, 0.06, 0);
+      const horn1 = crystal(0.03, 0.24);
+      horn1.position.set(sign * 0.13, 0.13, 0);
+      horn1.rotation.z = -sign * 0.55;
+      const horn2 = crystal(0.022, 0.16);
+      horn2.position.set(sign * 0.17, 0.08, 0.05);
+      horn2.rotation.set(0.4, 0, -sign * 0.95);
+      parts['shoulder' + sideKey].add(paul1, paul2, paulTrim, horn1, horn2);
 
-      // Giáp cẳng tay sắc cạnh
-      const armPlate = new THREE.Mesh(
-        createCurvedPlateGeo(0.078, 0.056, 0.24, Math.PI * 1.4, 10),
-        armorSteelMat
-      );
+      // 3. Giáp cẳng tay ôm khớp + lưỡi tinh thể + viền bạc cổ tay
+      const armPlate = new THREE.Mesh(createCurvedPlateGeo(0.078, 0.056, 0.24, Math.PI * 1.4, 20), armorSteelMat);
       armPlate.position.y = -0.15;
       armPlate.rotation.y = sign * Math.PI * 0.5;
-      const armBlade = new THREE.Mesh(new THREE.ConeGeometry(0.024, 0.18, 4), frostCrystalMat);
-      armBlade.position.set(sign * 0.072, -0.15, 0);
-      armBlade.rotation.z = -sign * Math.PI * 0.5;
-      parts['elbow' + sideKey].add(armPlate, armBlade);
+      const cuffTrim = new THREE.Mesh(createCurvedPlateGeo(0.06, 0.06, 0.018, Math.PI * 1.4, 20), M.trim);
+      cuffTrim.position.y = -0.265;
+      cuffTrim.rotation.y = sign * Math.PI * 0.5;
+      const armBlade = crystal(0.022, 0.2);
+      armBlade.position.set(sign * 0.075, -0.24, 0);
+      armBlade.rotation.z = sign * 0.25;
+      parts['elbow' + sideKey].add(armPlate, cuffTrim, armBlade);
 
-      // Giáp đùi / hông (tassets) & giáp ống chân
+      // 4. Giáp hông (tassets) 2 lá chồng
       if (parts['tasset' + sideKey]) {
-        const hipPlate = new THREE.Mesh(
-          createExtrudedBlade([
-            [0, 0.04], [0.11, -0.02], [0.13, -0.28], [0.02, -0.34], [-0.09, -0.26], [-0.09, -0.02],
-          ], 0.026, 0.008),
-          armorSteelMat
-        );
+        const hipShape = [[0, 0.04], [0.11, -0.02], [0.13, -0.28], [0.02, -0.34], [-0.09, -0.26], [-0.09, -0.02]];
+        const hipPlate = new THREE.Mesh(createExtrudedBlade(hipShape, 0.026, 0.008), armorSteelMat);
         hipPlate.rotation.y = sign * Math.PI * 0.5;
         hipPlate.position.set(sign * 0.026, 0, 0);
-        parts['tasset' + sideKey].add(hipPlate);
+        const hipPlate2 = new THREE.Mesh(createExtrudedBlade(hipShape, 0.022, 0.006), M.trim);
+        hipPlate2.scale.set(0.7, 0.55, 1);
+        hipPlate2.rotation.y = sign * Math.PI * 0.5;
+        hipPlate2.position.set(sign * 0.045, 0.01, 0);
+        parts['tasset' + sideKey].add(hipPlate, hipPlate2);
       }
 
-      const shinPlate = new THREE.Mesh(
-        createCurvedPlateGeo(0.088, 0.062, 0.34, Math.PI * 1.2, 10),
-        armorSteelMat
-      );
+      // 5. Giáp ống chân + tinh thể gối
+      const shinPlate = new THREE.Mesh(createCurvedPlateGeo(0.088, 0.062, 0.34, Math.PI * 1.2, 20), armorSteelMat);
       shinPlate.position.set(0, -0.21, 0.012);
-      const kneeIce = new THREE.Mesh(new THREE.OctahedronGeometry(0.046, 0), frostCrystalMat);
-      kneeIce.scale.set(0.85, 1.35, 0.65);
-      kneeIce.position.set(0, 0.01, 0.072);
-      parts['knee' + sideKey].add(shinPlate, kneeIce);
+      const shinRidge = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.3, 0.012), M.trim);
+      shinRidge.position.set(0, -0.21, 0.098);
+      shinRidge.rotation.x = -0.08;
+      const kneeIce = crystal(0.035, 0.12);
+      kneeIce.position.set(0, -0.04, 0.075);
+      kneeIce.rotation.x = 0.35;
+      parts['knee' + sideKey].add(shinPlate, shinRidge, kneeIce);
     });
 
-    // 3. Mào giáp hàn băng trên mũ đầu
-    const helmCrest = new THREE.Mesh(new THREE.ConeGeometry(0.048, 0.24, 4), frostCrystalMat);
-    helmCrest.position.set(0, 0.28, 0.06);
-    helmCrest.rotation.x = -0.25;
-    parts.head.add(helmCrest);
+    // 6. Mào giáp: 3 lưỡi tinh thể xoè hình quạt trên mũ + vành bạc trán
+    const crestC = crystal(0.03, 0.3);
+    crestC.position.set(0, 0.2, 0.04);
+    crestC.rotation.x = -0.35;
+    const crestL = crystal(0.022, 0.2);
+    crestL.position.set(-0.05, 0.18, 0.03);
+    crestL.rotation.set(-0.3, 0, 0.55);
+    const crestR = crystal(0.022, 0.2);
+    crestR.position.set(0.05, 0.18, 0.03);
+    crestR.rotation.set(-0.3, 0, -0.55);
+    const circlet = new THREE.Mesh(new THREE.TorusGeometry(0.125, 0.009, 8, 40, Math.PI), M.trim);
+    circlet.position.set(0, 0.1, 0.0);
+    circlet.rotation.set(-0.15, 0, 0);
+    parts.head.add(crestC, crestL, crestR, circlet);
   }
 
   /**
@@ -3603,6 +3711,33 @@
             velocity: (out) => out.set((Math.random() - 0.5) * 0.35, 0.8 + Math.random() * 0.9, (Math.random() - 0.5) * 0.35),
           }));
         }
+        if (mainWep.userData.bladeEmitFrost) {
+          // Hàn khí cực mạnh: sương lạnh nặng trĩu tràn ra từ lưỡi kiếm, chìm xuống rồi loang là là mặt sân
+          const bladeGeo = mainWep.userData.bladeGeo;
+          const tmpBlade = new THREE.Vector3();
+          this._addEmitter(createRigEmitter(e, 56, {
+            role: this.role,
+            additive: false,
+            mode: 1,
+            coreHex: 0xf2fdff,
+            edgeHex: 0x8fd8ff,
+            lifeMin: 0.7,
+            lifeMax: 1.3,
+            sizeMin: 0.28,
+            sizeMax: 0.55,
+            alpha: 0.32,
+            trail: 0.6,
+            floorY: 0.08,
+            floorSpread: 2.4,
+            spawn: (rig, out) => {
+              bladeGeo.userData.edgeAt(0.05 + Math.random() * 0.9, tmpBlade);
+              tmpBlade.x *= Math.random() < 0.5 ? -1 : 1;
+              mainWep.localToWorld(out.copy(tmpBlade));
+              rig.root.worldToLocal(out);
+            },
+            velocity: (out) => out.set((Math.random() - 0.5) * 0.5, -0.5 - Math.random() * 0.6, (Math.random() - 0.5) * 0.5),
+          }));
+        }
         if (this.config.weaponType === 'dual_blades') {
           const offWep = buildWeaponMesh('dual_blades', e, shadowBodyMat);
           this.parts.weaponMountL.add(offWep);
@@ -3781,7 +3916,7 @@
           color: 0xc9f4ff,
           size: 0.72,
           transparent: true,
-          opacity: 0.42,
+          opacity: 0.2,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
         });
@@ -4893,7 +5028,7 @@
           const u = clamp(w.life / w.maxLife, 0, 1);
           const growth = smoothstep(0.0, 0.22, u) * (1.0 - smoothstep(0.45, 1.0, u) * 0.62);
           sizeArr[i] = w.baseSize * (0.45 + growth * 0.95);
-          alphaArr[i] = smoothstep(0.0, 0.18, u) * (1.0 - smoothstep(0.55, 1.0, u)) * (isIceDps ? 0.68 : 0.42);
+          alphaArr[i] = smoothstep(0.0, 0.18, u) * (1.0 - smoothstep(0.55, 1.0, u)) * (isIceDps ? 0.36 : 0.42);
         }
         ws.geo.attributes.position.needsUpdate = true;
         ws.geo.attributes.aSize.needsUpdate = true;
@@ -5261,6 +5396,8 @@
     createSoftGlowTexture,
     createFlameSystem: createShadowFlameWispSystem,
     createBarkTexture,
+    createIceCrystalGeo,
+    createIceMaterials,
     createSharpBladeGeo,
     createBladeEdgeGlow,
   };
