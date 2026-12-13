@@ -1,0 +1,36 @@
+# YÊU CẦU THIẾT KẾ MODEL 3D RIÊNG BIỆT CHO TỪNG HỆ DPS (`js/models.js` & `js/vfx.js`)
+
+Hãy đóng vai Senior 3D Web Game Developer & Technical Artist. Hãy thiết kế lại toàn bộ **5 hệ DPS** (`this.role === 'dps'`) sao cho **mỗi hệ có một bộ model 3D, vũ khí, hào quang và đòn đánh hoàn toàn khác biệt**, các khớp nối **khít chuẩn xác** (không hở khớp, không xuyên vật thể) và **chuyển động mượt mà 60 FPS** theo `dt` (`1 - Math.exp(-rate * dt)` + easing).
+
+---
+
+## CHI TIẾT MODEL 3D CỦA TỪNG HỆ DPS
+
+### 1. MODEL HỆ HỎA (`fire`) — Viêm Hoàng Kiếm Tôn
+- **Model Thân thể:** Khung người chuẩn võ giả với shader lửa đỏ cam rực, xung quanh cơ thể có các **ngọn lửa 3D** bốc và tỏa ra sống động.
+- **Model Vũ khí (`sword`):** Thanh kiếm cong sắc nét, dọc lưỡi kiếm có **các ngọn lửa màu đỏ tỏa ra liên tục**.
+- **Model Đòn chém:** Khi vung kiếm chém, phóng ra **1 ngọn lửa 3D** hướng thẳng về phía trước.
+
+### 2. MODEL HỆ LÔI (`lightning`) — Cửu Tiêu Thần Lôi
+- **Model Thân thể:** Toàn thân mang màu **đen tím** (`0x080312` – `0x240b4a`, viền tím sáng), liên tục phóng ra **các tia lửa điện 3D ziczac** từ cơ thể ra xung quanh.
+- **Model Vũ khí:** **2 cánh tay khổng lồ hóa thân từ sấm sét** bay hai bên vai (model điêu khắc thật đẹp và chỉnh chu: vòng pháp ấn vai, giáp vai, bắp tay, khớp khuỷu, cẳng tay giáp lôi, cổ tay, lòng bàn tay phát sáng và **đủ 5 ngón tay có khớp đốt + móng vuốt sét**), chuyển động đấm/xé/giáng mượt mà theo combo.
+- **Model Đòn chém:** Khi tấn công tạo ra **1 khe nứt không gian hình thoi** với các cạnh viền nham nhở sắc nhọn, phát sáng tím-xanh nguy hiểm.
+
+### 3. MODEL HỆ MỘC (`wood`) — Thanh Mộc Linh Tiên
+- **Model Thân thể & Tư thế:** Cơ thể luôn **bay lơ lửng trên không**, khi di chuyển thì nghiêng người lướt mượt mà như **đang bay**. Phía sau lưng gắn **1 vòng tròn lốc xoáy** (các dải gió xoắn + lá linh khí) xoay đều liên tục.
+- **Model Vũ khí (`wood_staff`):** **Trượng gỗ** tự nhiên có **phần đầu thu lại** (các nhánh gỗ chụm ôm lấy lõi linh lực ở đỉnh).
+- **Model Đòn đánh (Linh thú hóa từ cây):** Lần lượt theo chu kỳ combo (`comboIndex % 3`) tạo ra 3 model linh thú cây lao tới kẻ địch với animation mượt mà, sắc nét:
+  - **Lượt 1 – Rồng cây:** Thân nhiều đốt uốn lượn mềm mại theo đường cong.
+  - **Lượt 2 – Hổ cây:** Dáng nhảy vồ, rõ đầu/tai/nanh và 4 chân chuyển động nhịp nhàng.
+  - **Lượt 3 – Cá cây:** Vây lưng/vây đuôi vẫy lượn mượt mà như đang bơi giữa không trung.
+
+### 4. MODEL HỆ THỦY (`water`) — Thương Hải Song Kiếm
+- **Model Thân thể:** Toàn bộ cơ thể mang màu **xanh nước biển** đồng nhất, ánh nước nổi khối rõ nét.
+- **Model Vũ khí:** **2 thanh kiếm thủy tinh xanh biển bay lơ lửng** hai bên người; khi tấn công thì **2 thanh kiếm này phóng thẳng tới kẻ địch** rồi bay lượn quay về vị trí cũ.
+- **Model Đòn đánh:** Khi spam tấn công thường, ứng với mỗi đòn đánh phóng ra **1 đầu rồng nước nhỏ** (rõ mõm, sừng, mắt phát sáng, bờm nước) lao thẳng tới địch.
+
+### 5. MODEL HỆ BĂNG (`ice`) — Hàn Sương Trọng Kiếm
+- **Model Thân thể & Chiến giáp:** Bao quanh cơ thể là **1 bộ chiến giáp băng giá** hoàn chỉnh, ôm sát từng khớp (giáp ngực, giáp vai 2 tầng, giáp cẳng tay, giáp hông, giáp ống chân và mào giáp trên đầu).
+- **Hiệu ứng Âm khí:** Từ cơ thể tỏa ra **âm khí lạnh lẽo phả tự nhiên từ trên xuống dưới mặt đất** rồi lan nhẹ là là trên mặt sân (chuyển động mềm mại, tan mờ tự nhiên).
+- **Model Vũ khí (`greatsword`):** **1 thanh đại kiếm** to bản, dọc thân kiếm tỏa ra **hàn khí cực mạnh** (sương lạnh + tinh thể băng).
+- **Model Đòn chém:** Khi chém tạo ra hiệu ứng **1 đám băng (nhiều tinh thể/mảnh băng)** bay ra từ thanh kiếm hướng về phía trước.
