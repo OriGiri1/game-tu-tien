@@ -770,6 +770,45 @@
   /**
    * Tạo texture hạt sáng mềm (radial soft glow) cho particles & biển mây
    */
+  /** Vân vỏ cây procedural (map + bump): sọc dọc đứt gãy, rãnh sâu, mắt gỗ */
+  function createBarkTexture() {
+    if (_texCache.bark) return _texCache.bark;
+    const W = 128, H = 512;
+    const canvas = document.createElement('canvas');
+    canvas.width = W; canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#7a5a3c';
+    ctx.fillRect(0, 0, W, H);
+    for (let i = 0; i < 70; i++) {
+      const x = Math.random() * W;
+      const w = 2 + Math.random() * 6;
+      const y0 = Math.random() * H;
+      const len = 60 + Math.random() * 260;
+      const shade = Math.random() < 0.6 ? 30 + Math.random() * 40 : 140 + Math.random() * 50;
+      ctx.strokeStyle = 'rgba(' + shade + ',' + (shade * 0.72) + ',' + (shade * 0.48) + ',0.55)';
+      ctx.lineWidth = w;
+      ctx.beginPath();
+      ctx.moveTo(x, y0);
+      for (let y = y0; y < y0 + len; y += 16) ctx.lineTo(x + Math.sin(y * 0.05 + i) * 3, y);
+      ctx.stroke();
+    }
+    for (let k = 0; k < 6; k++) {
+      const gx = Math.random() * W, gy = Math.random() * H;
+      const grd = ctx.createRadialGradient(gx, gy, 1, gx, gy, 10);
+      grd.addColorStop(0, 'rgba(25,15,8,0.9)');
+      grd.addColorStop(1, 'rgba(25,15,8,0)');
+      ctx.fillStyle = grd;
+      ctx.beginPath();
+      ctx.ellipse(gx, gy, 7, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    _texCache.bark = tex;
+    return tex;
+  }
+
   function createSoftGlowTexture() {
     if (_texCache.softGlow) return _texCache.softGlow;
     const size = 128;
@@ -1907,71 +1946,93 @@
       group.add(grip, guard, blade, edgeGlow);
       group.userData.tipOffset = new THREE.Vector3(0.07, 1.35, 0);
     } else if (weaponType === 'wood_staff') {
-      // Trượng gỗ cổ thụ có đầu thu lại (nụ/ngọn gỗ chụm tụ linh lực ngọc lục bảo)
+      // Trượng gỗ cổ thụ: thân gỗ xù xì vân vỏ cây thật, dây leo quấn xoắn, đầu trượng 5 nhánh khum chụm ôm lõi linh ngọc
+      const barkTex = createBarkTexture();
       const barkMat = new THREE.MeshStandardMaterial({
-        color: 0x4e3018,
-        emissive: 0x162912,
-        emissiveIntensity: 0.28,
-        roughness: 0.85,
+        color: 0x8a6a4a,
+        map: barkTex,
+        bumpMap: barkTex,
+        bumpScale: 2.2,
+        roughness: 0.92,
+        metalness: 0.0,
       });
-      const darkWoodMat = new THREE.MeshStandardMaterial({
-        color: 0x361f0e,
-        roughness: 0.9,
-      });
-      // Thân trượng gỗ thuôn nhẹ về 2 đầu + vân rễ quấn
-      const staff = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.036, 2.02, 10), barkMat);
-      staff.position.y = 0.52;
-      const rootTwist = new THREE.Mesh(
-        createTaperedStrandGeo(
-          [
-            new THREE.Vector3(0.032, -0.35, 0),
-            new THREE.Vector3(-0.036, 0.25, 0.025),
-            new THREE.Vector3(0.030, 0.85, -0.025),
-            new THREE.Vector3(-0.024, 1.42, 0.020),
-          ],
-          0.015,
-          0.008,
-          14,
-          6,
-          0.25
-        ),
-        darkWoodMat
-      );
-      const collar = new THREE.Mesh(new THREE.TorusGeometry(0.048, 0.014, 7, 14), darkWoodMat);
-      collar.rotation.x = Math.PI / 2;
-      collar.position.y = 1.50;
+      const vineMat = new THREE.MeshStandardMaterial({ color: 0x2f5a22, roughness: 0.7, emissive: 0x0d2a0a, emissiveIntensity: 0.4 });
+      const leafMat = new THREE.MeshStandardMaterial({ color: 0x4fae3c, roughness: 0.55, side: THREE.DoubleSide, emissive: 0x16420f, emissiveIntensity: 0.35 });
+      const jadeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.55, 2.2, 1.1) });
 
-      // Đầu trượng thu lại (4 nhánh gỗ khum cong chụm vào chóp nhọn)
-      for (let p = 0; p < 4; p++) {
-        const a = (p / 4) * Math.PI * 2;
-        const cosA = Math.cos(a);
-        const sinA = Math.sin(a);
-        const prong = new THREE.Mesh(
-          createTaperedStrandGeo(
-            [
-              new THREE.Vector3(cosA * 0.025, 1.50, sinA * 0.025),
-              new THREE.Vector3(cosA * 0.095, 1.66, sinA * 0.095),
-              new THREE.Vector3(cosA * 0.055, 1.84, sinA * 0.055),
-              new THREE.Vector3(0, 1.98, 0),
-            ],
-            0.022,
-            0.005,
-            10,
-            6,
-            0.22
-          ),
-          barkMat
-        );
-        group.add(prong);
+      // Thân trượng: đường cong hơi lượn + các mắt gỗ u lồi
+      const shaftPts = [];
+      for (let i = 0; i <= 8; i++) {
+        const y = -0.62 + i * 0.21;
+        shaftPts.push(new THREE.Vector3(Math.sin(i * 1.3) * 0.014, y, Math.cos(i * 1.7) * 0.012));
       }
-      // Lõi ngọc linh mộc thu gọn bên trong đầu trượng
-      const spiritSeed = new THREE.Mesh(new THREE.OctahedronGeometry(0.058, 0), glowMat);
-      spiritSeed.scale.set(0.85, 1.45, 0.85);
-      spiritSeed.position.y = 1.72;
-      const tipCap = new THREE.Mesh(new THREE.ConeGeometry(0.032, 0.14, 6), barkMat);
-      tipCap.position.y = 2.04;
-      group.add(staff, rootTwist, collar, spiritSeed, tipCap);
-      group.userData.tipOffset = new THREE.Vector3(0, 2.02, 0);
+      const shaft = new THREE.Mesh(createTaperedStrandGeo(shaftPts, 0.024, 0.031, 48, 12, 1), barkMat);
+      group.add(shaft);
+      [[-0.2, 0.034], [0.32, 0.036], [0.74, 0.034]].forEach(([y, r]) => {
+        const knot = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), barkMat);
+        knot.scale.set(1.15, 0.7, 1.0);
+        knot.position.set(Math.sin(y * 9) * 0.01, y, 0);
+        group.add(knot);
+      });
+      const foot = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.1, 10), barkMat);
+      foot.rotation.x = Math.PI;
+      foot.position.y = -0.66;
+      group.add(foot);
+
+      // Dây leo xoắn quanh nửa trên thân
+      const vinePts = [];
+      for (let i = 0; i <= 40; i++) {
+        const t = i / 40;
+        const a = t * Math.PI * 7;
+        vinePts.push(new THREE.Vector3(Math.cos(a) * 0.036, 0.25 + t * 0.85, Math.sin(a) * 0.036));
+      }
+      group.add(new THREE.Mesh(createTaperedStrandGeo(vinePts, 0.0075, 0.004, 120, 6, 1), vineMat));
+      const leafShape = new THREE.Shape();
+      leafShape.moveTo(0, 0);
+      leafShape.quadraticCurveTo(0.03, 0.035, 0, 0.085);
+      leafShape.quadraticCurveTo(-0.03, 0.035, 0, 0);
+      const leafGeo = new THREE.ShapeGeometry(leafShape, 6);
+      [0.42, 0.66, 0.9, 1.06].forEach((y, i) => {
+        const a = y * 7 * Math.PI / 0.85;
+        const leaf = new THREE.Mesh(leafGeo, leafMat);
+        leaf.position.set(Math.cos(a) * 0.04, y, Math.sin(a) * 0.04);
+        leaf.rotation.set(0.3, -a + Math.PI / 2, (i % 2 ? 1 : -1) * 0.9);
+        group.add(leaf);
+      });
+
+      // Cổ trượng + đầu 5 nhánh khum ra rồi chụm vào chóp → lồng gỗ ôm lõi
+      const collar = new THREE.Mesh(new THREE.TorusGeometry(0.038, 0.013, 10, 22), barkMat);
+      collar.rotation.x = Math.PI / 2;
+      collar.position.y = 1.08;
+      group.add(collar);
+      for (let b = 0; b < 5; b++) {
+        const a = (b / 5) * Math.PI * 2;
+        const c = Math.cos(a);
+        const s = Math.sin(a);
+        const tw = 0.35; // các nhánh xoắn nhẹ khi chụm lại
+        const pts = [
+          new THREE.Vector3(c * 0.022, 1.08, s * 0.022),
+          new THREE.Vector3(c * 0.085, 1.17, s * 0.085),
+          new THREE.Vector3(Math.cos(a + tw) * 0.1, 1.29, Math.sin(a + tw) * 0.1),
+          new THREE.Vector3(Math.cos(a + tw * 2) * 0.062, 1.41, Math.sin(a + tw * 2) * 0.062),
+          new THREE.Vector3(0, 1.5, 0),
+        ];
+        group.add(new THREE.Mesh(createTaperedStrandGeo(pts, 0.016, 0.004, 28, 8, 1), barkMat));
+      }
+      const tipCap = new THREE.Mesh(new THREE.ConeGeometry(0.016, 0.08, 10), barkMat);
+      tipCap.position.y = 1.53;
+      const spiritSeed = new THREE.Mesh(new THREE.IcosahedronGeometry(0.052, 1), jadeMat);
+      spiritSeed.scale.set(0.9, 1.25, 0.9);
+      spiritSeed.position.y = 1.3;
+      const seedGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: createSoftGlowTexture(), color: 0x6dff9e, transparent: true, opacity: 0.85,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      }));
+      seedGlow.scale.set(0.42, 0.42, 1);
+      seedGlow.position.y = 1.3;
+      group.add(tipCap, spiritSeed, seedGlow);
+      group.userData.tipOffset = new THREE.Vector3(0, 1.3, 0);
+      group.userData.staffSeed = spiritSeed;
     } else if (weaponType === 'greatsword') {
       const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.038, 0.48, 12), bladeMat);
       const guard = new THREE.Mesh(
@@ -2422,55 +2483,84 @@
    * MỘC DPS: Vòng tròn lốc xoáy xoay phía sau lưng nhân vật (Rotating Spirit Wind Cyclone Ring)
    */
   function buildWoodVortexCircle() {
+    // Lốc xoáy linh mộc: các dải gió dẹt xoắn ốc mờ dần 2 đầu (3 lớp sâu), lá linh khí bay vòng, lõi sáng dịu
     const vg = new THREE.Group();
-    const outerMat = new THREE.MeshBasicMaterial({
-      color: 0x6bffa8,
-      transparent: true,
-      opacity: 0.78,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
+    if (!_texCache.ribbonFade) {
+      const c = document.createElement('canvas');
+      c.width = 4; c.height = 128;
+      const ctx = c.getContext('2d');
+      const grd = ctx.createLinearGradient(0, 0, 0, 128);
+      grd.addColorStop(0, '#000');
+      grd.addColorStop(0.3, '#fff');
+      grd.addColorStop(0.75, '#bbb');
+      grd.addColorStop(1, '#000');
+      ctx.fillStyle = grd;
+      ctx.fillRect(0, 0, 4, 128);
+      _texCache.ribbonFade = new THREE.CanvasTexture(c);
+    }
+    const fade = _texCache.ribbonFade;
+    const mkMat = (color, opacity) => new THREE.MeshBasicMaterial({
+      color, alphaMap: fade, transparent: true, opacity, side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending, depthWrite: false,
     });
-    const innerMat = new THREE.MeshBasicMaterial({
-      color: 0xd9ffe8,
-      transparent: true,
-      opacity: 0.85,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
+    const greenMat = mkMat(0x45e889, 0.55);
+    const paleMat = mkMat(0xc8ffe0, 0.32);
 
-    const outerRing = new THREE.Mesh(new THREE.TorusGeometry(0.68, 0.018, 8, 36), outerMat);
-    const midRing = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.014, 8, 28), innerMat);
-
-    // 4 cánh gió xoắn ốc cuộn vòng tạo hiệu ứng lốc xoáy rõ rệt
-    for (let s = 0; s < 4; s++) {
-      const baseA = (s / 4) * Math.PI * 2;
+    const ribbons = [];
+    for (let s = 0; s < 9; s++) {
+      const layer = s % 3;
+      const baseA = (s / 9) * Math.PI * 2;
       const pts = [];
-      for (let k = 0; k <= 12; k++) {
-        const u = k / 12;
-        const r = 0.16 + u * 0.56;
-        const a = baseA + u * Math.PI * 1.15;
-        pts.push(new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r, (u - 0.5) * 0.10));
+      for (let k = 0; k <= 16; k++) {
+        const u = k / 16;
+        const r = 0.12 + u * (0.6 + layer * 0.05);
+        const a = baseA + u * Math.PI * (1.25 + layer * 0.2);
+        pts.push(new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r, (layer - 1) * 0.06 + Math.sin(u * 6 + s) * 0.015));
       }
-      const curve = new THREE.CatmullRomCurve3(pts);
-      const tube = new THREE.Mesh(
-        new THREE.TubeGeometry(curve, 16, 0.022, 6, false),
-        s % 2 === 0 ? outerMat : innerMat
-      );
-      vg.add(tube);
+      const geo = createTaperedStrandGeo(pts, 0.012, 0.05, 48, 6, 0.12);
+      const rib = new THREE.Mesh(geo, layer === 1 ? paleMat : greenMat);
+      ribbons.push(rib);
+      vg.add(rib);
     }
 
-    // 6 phiến lá gió phát sáng quay đều trên vành ngoài
-    for (let l = 0; l < 6; l++) {
-      const a = (l / 6) * Math.PI * 2;
-      const blade = new THREE.Mesh(new THREE.ConeGeometry(0.048, 0.24, 4), outerMat);
-      blade.position.set(Math.cos(a) * 0.72, Math.sin(a) * 0.72, 0);
-      blade.rotation.z = a;
-      vg.add(blade);
+    // Lá linh khí: phiến lá có gân, bay quanh vành ngoài & lật nhẹ theo gió
+    const leafShape = new THREE.Shape();
+    leafShape.moveTo(0, -0.06);
+    leafShape.quadraticCurveTo(0.042, -0.01, 0, 0.07);
+    leafShape.quadraticCurveTo(-0.042, -0.01, 0, -0.06);
+    const leafGeo = new THREE.ShapeGeometry(leafShape, 8);
+    const leafMat = new THREE.MeshStandardMaterial({
+      color: 0x5fcf4a, emissive: 0x1f7a2c, emissiveIntensity: 0.55, roughness: 0.5, side: THREE.DoubleSide,
+    });
+    const veinMat = new THREE.MeshBasicMaterial({ color: 0xc9ffb0 });
+    const leaves = [];
+    for (let l = 0; l < 12; l++) {
+      const a = (l / 12) * Math.PI * 2 + (l % 2) * 0.2;
+      const r = 0.5 + (l % 3) * 0.1;
+      const holder = new THREE.Group();
+      holder.position.set(Math.cos(a) * r, Math.sin(a) * r, (l % 2 ? 1 : -1) * 0.05);
+      holder.rotation.z = a + Math.PI * 0.5;
+      const leaf = new THREE.Mesh(leafGeo, leafMat);
+      const vein = new THREE.Mesh(new THREE.BoxGeometry(0.003, 0.12, 0.002), veinMat);
+      leaf.add(vein);
+      leaf.scale.setScalar(0.8 + (l % 4) * 0.12);
+      holder.add(leaf);
+      leaves.push(leaf);
+      vg.add(holder);
     }
 
-    vg.add(outerRing, midRing);
+    const ringMat = mkMat(0x7dffb0, 0.28);
+    const outerRing = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.006, 6, 64), new THREE.MeshBasicMaterial({
+      color: 0x7dffb0, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    const core = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: createSoftGlowTexture(), color: 0x9dffc4, transparent: true, opacity: 0.45,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    core.scale.set(0.55, 0.55, 1);
+    vg.add(outerRing, core);
+    vg.userData.leaves = leaves;
+    vg.userData.ringMat = ringMat;
     return vg;
   }
 
@@ -3456,6 +3546,8 @@
       } else {
         const mainWep = buildWeaponMesh(this.config.weaponType, e, shadowBodyMat);
         this.parts.weaponMountR.add(mainWep);
+        // trượng dựng gần thẳng đứng khi cầm ở tư thế nghỉ (góc đo từ hướng khớp tay idle), không chéo xuyên qua thân
+        if (this.config.weaponType === 'wood_staff') mainWep.rotation.set(-0.763, 0.169, -0.416);
         this.parts.weaponR = mainWep;
         if (mainWep.userData.fireBladeAura) {
           this.attachments.fireBladeAura = mainWep.userData.fireBladeAura;
@@ -5026,6 +5118,8 @@
       // HỆ MỘC: Vòng tròn lốc xoáy phía sau lưng xoay đều
       if (p.woodVortexRing && !frozen) {
         p.woodVortexRing.rotation.z = elapsed * (speedRatio > 0.1 ? 4.8 : 2.6);
+        const lv = p.woodVortexRing.userData.leaves;
+        if (lv) for (let i = 0; i < lv.length; i++) { lv[i].rotation.y = Math.sin(elapsed * 3.1 + i * 1.7) * 0.9; lv[i].rotation.x = Math.sin(elapsed * 2.3 + i) * 0.35; }
       }
 
       // Sách Ma Pháp bay lơ lửng
@@ -5143,6 +5237,7 @@
     createMagicCircleTexture,
     createSoftGlowTexture,
     createFlameSystem: createShadowFlameWispSystem,
+    createBarkTexture,
     createSharpBladeGeo,
     createBladeEdgeGlow,
   };

@@ -287,8 +287,11 @@ function step(dt) {
   vfx.update(dt, camera);
 }
 
+const _midPos = new THREE.Vector3();
 function updateCamera(dt) {
-  const root = camState.focus === 'dummy' ? dummy.root : player.rig.root;
+  const root = camState.focus === 'dummy' ? dummy.root
+    : camState.focus === 'mid' ? { position: _midPos.lerpVectors(player.rig.root.position, dummy.root.position, 0.5) }
+    : player.rig.root;
   const h = camState.close ? 1.45 : 3.6;
   const d = camState.close ? Math.min(camState.dist, 4.5) : camState.dist;
   const target = _tmpA.set(root.position.x, root.position.y + (camState.close ? 1.2 : 1.4), root.position.z);
@@ -333,6 +336,7 @@ window.__game = {
       if (s.elem && s.elem !== player.elem) setElement(s.elem);
       this.setCam(s.yaw ?? 0.55, s.dist ?? 3.6, s.close ?? true, s.focus);
       this.advance(0.6);
+      if (s.combo !== undefined) player.combo = s.combo;
       if (s.act === 'j') { player.atkCd = 0; basicAttack(); } else if (s.act) castSkill(s.act);
       if (s.after) this.advance(s.after);
       composer.render();

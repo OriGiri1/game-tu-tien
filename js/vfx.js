@@ -3584,6 +3584,440 @@
       });
     }
 
+    // ---------------------------------------------------------------------
+    // MỘC: 3 linh thú hoá từ cây theo combo (Rồng cây → Hổ cây → Cá cây)
+    // ---------------------------------------------------------------------
+    _woodMats() {
+      const bark = Game.Models.createBarkTexture();
+      return {
+        bark: new THREE.MeshStandardMaterial({ color: 0x9a7650, map: bark, bumpMap: bark, bumpScale: 2.0, roughness: 0.88 }),
+        darkBark: new THREE.MeshStandardMaterial({ color: 0x5a3f26, map: bark, bumpMap: bark, bumpScale: 2.0, roughness: 0.92 }),
+        moss: new THREE.MeshStandardMaterial({ color: 0x3f8f3a, emissive: 0x2fd36a, emissiveIntensity: 0.55, roughness: 0.6 }),
+        antler: new THREE.MeshStandardMaterial({ color: 0xd9c7a0, roughness: 0.5 }),
+        eye: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.8, 2.6, 1.2) }),
+        leaf: new THREE.MeshStandardMaterial({ color: 0x58c24a, emissive: 0x1f8a35, emissiveIntensity: 0.5, roughness: 0.5, side: THREE.DoubleSide }),
+        fin: new THREE.MeshStandardMaterial({ color: 0x7be38a, emissive: 0x2fbf6a, emissiveIntensity: 0.45, roughness: 0.35, transparent: true, opacity: 0.78, side: THREE.DoubleSide }),
+      };
+    }
+
+    _leafGeo() {
+      if (!this.__leafGeo) {
+        const sh = new THREE.Shape();
+        sh.moveTo(0, -0.06);
+        sh.quadraticCurveTo(0.045, -0.005, 0, 0.075);
+        sh.quadraticCurveTo(-0.045, -0.005, 0, -0.06);
+        this.__leafGeo = new THREE.ShapeGeometry(sh, 8);
+        this.__leafGeo.userData._shared = true;
+      }
+      return this.__leafGeo;
+    }
+
+    /** Linh khí lá vỡ tung khi linh thú cây va chạm */
+    _woodImpact(trail, pos, scale) {
+      this._emitTrail(trail, 40, pos, 0.4, (v) => {
+        const a = Math.random() * Math.PI * 2;
+        const s = 1.2 + Math.random() * 2.4;
+        v.set(Math.cos(a) * s, 0.6 + Math.random() * 2.2, Math.sin(a) * s);
+      }, [0.35, 0.7], [0.3 * scale, 0.6 * scale]);
+      this.spawnParticleBurst(pos, 0x7dff8a, 26, 5, 0.2, 0.6);
+      this.spawnShockwave(pos, 0x45e889, 1.7 * scale, 0.4);
+    }
+
+    _spawnWoodBeast(start, targetGetter, onHit, comboIdx) {
+      const kind = comboIdx % 3;
+      if (kind === 0) return this._spawnWoodDragon(start, targetGetter, onHit);
+      if (kind === 1) return this._spawnWoodTiger(start, targetGetter, onHit);
+      return this._spawnWoodFish(start, targetGetter, onHit);
+    }
+
+    /** Lượt 1 – Rồng cây: thân nhiều đốt gỗ phủ rêu, sừng gạc, lá mọc dọc sống lưng, uốn lượn theo đường cong */
+    _spawnWoodDragon(start, targetGetter, onHit) {
+      const M = this._woodMats();
+      const root = new THREE.Group();
+      this.scene.add(root);
+      const PRIMARY = 0x6b4a2b, BELLY = 0x3f8f3a, HORN = 0xd9c7a0;
+      const dragon = new EasternDragon({
+        primaryColor: PRIMARY, bellyColor: BELLY, hornColor: HORN, eyeColor: 0x9dff6e,
+        scale: 0.42, segmentCount: 16, segSpacing: 0.46,
+      });
+      // đổi chất liệu phát sáng mặc định → gỗ thật (vỏ cây / rêu / gạc)
+      dragon.root.traverse((o) => {
+        if (!o.isMesh || !o.material || !o.material.isMeshStandardMaterial) return;
+        const hex = o.material.color.getHex();
+        const old = o.material;
+        o.material = hex === BELLY ? M.moss : hex === HORN ? M.antler : hex === PRIMARY ? M.bark : M.darkBark;
+        old.dispose();
+      });
+      const leafGeo = this._leafGeo();
+      dragon.segments.forEach((seg, i) => {
+        if (i % 2) return;
+        const lf = new THREE.Mesh(leafGeo, M.leaf);
+        lf.position.set(0, 0.32, 0);
+        lf.rotation.set(-0.5, 0, 0);
+        lf.scale.setScalar(2.4 - i * 0.08);
+        seg.add(lf);
+      });
+      root.add(dragon.root);
+      const trail = this._createTrail('wood', 90, { mode: 2, coreHex: 0x2f8f3a, edgeHex: 0xb8ff8a });
+      root.add(trail.sys.points);
+
+      const tgt0 = targetGetter().clone();
+      const fwd = new THREE.Vector3().subVectors(tgt0, start).setY(0);
+      const dist = Math.max(2, fwd.length());
+      fwd.normalize();
+      const side = new THREE.Vector3(fwd.z, 0, -fwd.x);
+      const flight = THREE.MathUtils.clamp(dist / 11, 0.45, 0.85);
+      const head = new THREE.Vector3();
+      const prevHead = start.clone();
+      const look = new THREE.Vector3();
+      const vfx = this;
+      let hit = false;
+      return this._add({
+        obj: root,
+        age: 0,
+        duration: flight + 0.55,
+        update(dt) {
+          const t = Math.min(1, this.age / flight);
+          const tgt = targetGetter();
+          const e = t * t * (3 - 2 * t);
+          head.lerpVectors(start, tgt, e)
+            .addScaledVector(side, Math.sin(t * Math.PI * 2) * 0.9 * (1 - t))
+            .add(new THREE.Vector3(0, Math.sin(t * Math.PI) * 1.1, 0));
+          if (hit) head.addScaledVector(fwd, (this.age - flight) * 4);
+          look.subVectors(head, prevHead);
+          if (look.lengthSq() < 1e-6) look.copy(fwd);
+          look.normalize().multiplyScalar(2).add(head);
+          prevHead.copy(head);
+          const fadeK = hit ? Math.max(0.001, 1 - (this.age - flight) / 0.45) : Math.min(1, this.age / 0.12);
+          dragon.updatePose(head, look, fadeK, this.age, 0.5);
+          trail.acc += dt * 160;
+          const n = Math.floor(trail.acc);
+          trail.acc -= n;
+          if (!hit) vfx._emitTrail(trail, n, dragon._spinePoints[Math.floor(Math.random() * dragon._spinePoints.length)], 0.2,
+            (v) => v.set((Math.random() - 0.5) * 0.6, 0.4 + Math.random() * 0.6, (Math.random() - 0.5) * 0.6), [0.3, 0.6], [0.18, 0.34]);
+          if (!hit && t >= 1) {
+            hit = true;
+            vfx._woodImpact(trail, tgt, 1);
+            if (onHit) onHit();
+          }
+          vfx._tickTrail(trail, dt, 0.75, 1.2);
+        },
+      });
+    }
+
+    _buildWoodTiger(M) {
+      const T = new THREE.Group();
+      const mesh = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x || 0, y || 0, z || 0); return m; };
+      const body = mesh(new THREE.CapsuleGeometry(0.2, 0.56, 8, 20), M.bark, 0, 0.62, -0.02);
+      body.rotation.x = Math.PI / 2;
+      const chest = mesh(new THREE.SphereGeometry(0.25, 22, 16), M.bark, 0, 0.66, 0.3);
+      chest.scale.set(0.95, 1.05, 1);
+      const haunch = mesh(new THREE.SphereGeometry(0.23, 22, 16), M.bark, 0, 0.64, -0.33);
+      T.add(body, chest, haunch);
+      // sọc hổ = dây leo rêu phát sáng ôm nửa trên thân
+      for (let k = 0; k < 6; k++) {
+        const ring = mesh(new THREE.TorusGeometry(0.212 + Math.sin(k * 1.3) * 0.01, 0.014, 6, 20, Math.PI), M.moss, 0, 0.62, -0.32 + k * 0.13);
+        ring.rotation.z = (k % 2 ? 0.25 : -0.2);
+        T.add(ring);
+      }
+      const head = new THREE.Group();
+      head.position.set(0, 0.8, 0.56);
+      const skull = mesh(new THREE.SphereGeometry(0.16, 22, 16), M.bark);
+      skull.scale.set(1.08, 0.92, 1.05);
+      const muzzle = mesh(new THREE.SphereGeometry(0.1, 18, 12), M.antler, 0, -0.045, 0.15);
+      muzzle.scale.set(1.05, 0.72, 1.2);
+      const nose = mesh(new THREE.SphereGeometry(0.032, 12, 8), M.darkBark, 0, -0.01, 0.265);
+      const brow = mesh(new THREE.CapsuleGeometry(0.03, 0.16, 4, 10), M.darkBark, 0, 0.07, 0.1);
+      brow.rotation.z = Math.PI / 2;
+      head.add(skull, muzzle, nose, brow);
+      [-1, 1].forEach((s) => {
+        const ear = mesh(new THREE.ConeGeometry(0.052, 0.11, 10), M.darkBark, s * 0.1, 0.13, -0.03);
+        ear.rotation.z = -s * 0.35;
+        const eye = mesh(new THREE.SphereGeometry(0.024, 12, 8), M.eye, s * 0.068, 0.035, 0.135);
+        const fang = mesh(new THREE.ConeGeometry(0.013, 0.07, 8), M.antler, s * 0.042, -0.1, 0.21);
+        fang.rotation.x = Math.PI;
+        head.add(ear, eye, fang);
+      });
+      const jaw = new THREE.Group();
+      jaw.position.set(0, -0.08, 0.06);
+      const jawMesh = mesh(new THREE.SphereGeometry(0.08, 16, 10), M.bark, 0, -0.02, 0.09);
+      jawMesh.scale.set(1, 0.42, 1.4);
+      jaw.add(jawMesh);
+      [-1, 1].forEach((s) => jaw.add(mesh(new THREE.ConeGeometry(0.01, 0.05, 6), M.antler, s * 0.035, 0.02, 0.17)));
+      head.add(jaw);
+      // bờm lá quanh cổ
+      for (let k = 0; k < 9; k++) {
+        const a = (k / 9) * Math.PI * 2;
+        const lf = mesh(this._leafGeo(), M.leaf, Math.cos(a) * 0.17, Math.sin(a) * 0.15 - 0.02, -0.1);
+        lf.rotation.z = a - Math.PI / 2;
+        lf.rotation.x = -0.6;
+        lf.scale.setScalar(1.7);
+        head.add(lf);
+      }
+      T.add(head);
+      const legs = [];
+      [[1, true], [-1, true], [1, false], [-1, false]].forEach(([s, front]) => {
+        const hip = new THREE.Group();
+        hip.position.set(s * 0.14, 0.58, front ? 0.32 : -0.33);
+        const upper = mesh(new THREE.CapsuleGeometry(front ? 0.062 : 0.072, 0.2, 6, 12), M.bark, 0, -0.14, 0);
+        const knee = new THREE.Group();
+        knee.position.y = -0.28;
+        const lower = mesh(new THREE.CapsuleGeometry(0.046, 0.18, 6, 12), M.darkBark, 0, -0.12, 0);
+        const paw = mesh(new THREE.SphereGeometry(0.06, 14, 10), M.bark, 0, -0.26, 0.03);
+        paw.scale.set(1, 0.6, 1.3);
+        knee.add(lower, paw);
+        for (let c = -1; c <= 1; c++) {
+          const cl = mesh(new THREE.ConeGeometry(0.009, 0.04, 6), M.antler, c * 0.025, -0.28, 0.1);
+          cl.rotation.x = Math.PI / 2 + 0.6;
+          knee.add(cl);
+        }
+        hip.add(upper, knee);
+        T.add(hip);
+        legs.push({ hip, knee, front, s });
+      });
+      const tailPts = [new THREE.Vector3(0, 0.68, -0.5), new THREE.Vector3(0, 0.74, -0.78), new THREE.Vector3(0, 0.92, -0.98), new THREE.Vector3(0, 1.08, -0.98)];
+      const tail = new THREE.Mesh(
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(tailPts), 24, 0.032, 8, false),
+        M.bark
+      );
+      const tailPivot = new THREE.Group();
+      tailPivot.position.set(0, 0.68, -0.5);
+      tail.position.set(0, -0.68, 0.5);
+      tailPivot.add(tail);
+      T.add(tailPivot);
+      return { root: T, legs, head, jaw, body: [body, chest, haunch], tailPivot };
+    }
+
+    /** Lượt 2 – Hổ cây: phi nước đại 4 chân nhịp nhàng rồi bật nhảy vồ, há hàm nanh */
+    _spawnWoodTiger(start, targetGetter, onHit) {
+      const M = this._woodMats();
+      const root = new THREE.Group();
+      this.scene.add(root);
+      const tiger = this._buildWoodTiger(M);
+      root.add(tiger.root);
+      const trail = this._createTrail('wood', 80, { mode: 2, coreHex: 0x2f8f3a, edgeHex: 0xb8ff8a });
+      root.add(trail.sys.points);
+
+      const tgt0 = targetGetter().clone();
+      const fwd = new THREE.Vector3(tgt0.x - start.x, 0, tgt0.z - start.z);
+      const dist = Math.max(2, fwd.length());
+      fwd.normalize();
+      const S = new THREE.Vector3(start.x, 0, start.z).addScaledVector(fwd, 0.4);
+      const runEnd = 0.58;
+      const dur = THREE.MathUtils.clamp(dist / 8, 0.55, 0.95);
+      const vfx = this;
+      let hit = false;
+      const tmp = new THREE.Vector3();
+      tiger.root.lookAt(tmp.copy(S).add(fwd));
+      tiger.root.position.copy(S);
+      return this._add({
+        obj: root,
+        age: 0,
+        duration: dur + 0.45,
+        update(dt) {
+          const t = Math.min(1, this.age / dur);
+          const tgt = targetGetter();
+          const G = tmp.set(tgt.x, 0, tgt.z).addScaledVector(fwd, -0.5);
+          const P1 = S.clone().lerp(G, 0.6);
+          const phase = this.age * Math.PI * 2 * 3.4;
+          let pitch = 0;
+          if (t < runEnd) {
+            const u = t / runEnd;
+            tiger.root.position.lerpVectors(S, P1, u);
+            tiger.root.position.y = Math.abs(Math.sin(phase)) * 0.07;
+            pitch = Math.sin(phase) * 0.09;
+            tiger.legs.forEach((L) => {
+              const off = (L.front ? 0 : Math.PI) + (L.s > 0 ? 0 : 0.35);
+              L.hip.rotation.x = Math.sin(phase + off) * 0.8;
+              const bend = Math.sin(phase + off - 1.2) * 0.5 + 0.5;
+              L.knee.rotation.x = (L.front ? 1 : -1) * bend * 0.95;
+            });
+            tiger.jaw.rotation.x = 0.08;
+          } else {
+            // vồ: bật cao, 2 chân trước vươn tới, 2 chân sau duỗi đạp, há miệng
+            const u = (t - runEnd) / (1 - runEnd);
+            tiger.root.position.lerpVectors(P1, G, u);
+            tiger.root.position.y = Math.sin(u * Math.PI) * 0.85 + u * Math.max(0, tgt.y - 0.75);
+            pitch = -0.35 + u * 0.5;
+            const k = 1 - Math.exp(-20 * dt);
+            tiger.legs.forEach((L) => {
+              L.hip.rotation.x += ((L.front ? -1.25 : 0.95) - L.hip.rotation.x) * k;
+              L.knee.rotation.x += ((L.front ? 0.25 : -0.2) - L.knee.rotation.x) * k;
+            });
+            tiger.jaw.rotation.x += (0.55 - tiger.jaw.rotation.x) * k;
+          }
+          tiger.root.rotation.x = pitch;
+          tiger.tailPivot.rotation.y = Math.sin(this.age * 9) * 0.35;
+          tiger.tailPivot.rotation.x = -0.2 + Math.sin(this.age * 6) * 0.15;
+          if (!hit && t < 1) {
+            trail.acc += dt * 70;
+            const n = Math.floor(trail.acc);
+            trail.acc -= n;
+            vfx._emitTrail(trail, n, tiger.root.position.clone().setY(tiger.root.position.y + 0.6), 0.5,
+              (v) => v.set((Math.random() - 0.5) * 0.4, 0.5 + Math.random() * 0.5, (Math.random() - 0.5) * 0.4), [0.3, 0.55], [0.18, 0.32]);
+          }
+          if (!hit && t >= 1) {
+            hit = true;
+            vfx._woodImpact(trail, tgt, 1);
+            if (onHit) onHit();
+          }
+          if (hit) tiger.root.scale.setScalar(Math.max(0.001, 1 - (this.age - dur) / 0.3));
+          vfx._tickTrail(trail, dt, 0.75, 1.2);
+        },
+      });
+    }
+
+    _buildWoodFish(M) {
+      const F = new THREE.Group();
+      const uTime = { value: 0 };
+      const prof = [[0.0, -0.55], [0.045, -0.5], [0.075, -0.4], [0.13, -0.22], [0.17, -0.02], [0.17, 0.16], [0.135, 0.31], [0.075, 0.42], [0.0, 0.47]]
+        .map(([x, y]) => new THREE.Vector2(x, y));
+      const bodyGeo = new THREE.LatheGeometry(prof, 32);
+      bodyGeo.rotateX(Math.PI / 2);
+      bodyGeo.scale(0.72, 1, 1);
+      // thân cá uốn sóng bơi (vertex shader): biên độ tăng dần về phía đuôi
+      const bend = (mat) => {
+        mat.onBeforeCompile = (sh) => {
+          sh.uniforms.uTime = uTime;
+          sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace(
+            '#include <begin_vertex>',
+            '#include <begin_vertex>\n  float bw = smoothstep(0.3, -0.6, position.z);\n  transformed.x += sin(position.z * 5.5 - uTime * 13.0) * 0.08 * bw;'
+          );
+        };
+        return mat;
+      };
+      const bodyMat = bend(M.bark.clone());
+      bodyMat.color.setHex(0xb08c5c);
+      const body = new THREE.Mesh(bodyGeo, bodyMat);
+      F.add(body);
+      // vảy lá ép dọc hai bên nửa thân trước
+      for (let r = 0; r < 3; r++) {
+        for (let c = 0; c < 4; c++) {
+          [-1, 1].forEach((s) => {
+            const z = 0.22 - c * 0.12;
+            const y = -0.05 + r * 0.07;
+            const lf = new THREE.Mesh(this._leafGeo(), M.leaf);
+            lf.position.set(s * (0.118 - Math.abs(y) * 0.25), y, z);
+            lf.rotation.set(0, s * Math.PI / 2, Math.PI / 2);
+            lf.scale.setScalar(0.75);
+            F.add(lf);
+          });
+        }
+      }
+      [-1, 1].forEach((s) => {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.026, 12, 8), M.eye);
+        eye.position.set(s * 0.085, 0.05, 0.32);
+        F.add(eye);
+      });
+      // vây cong mềm (spline qua các điểm) + gân vây toả từ gốc
+      const shape = (pts, rays) => {
+        const sh = new THREE.Shape();
+        sh.moveTo(pts[0][0], pts[0][1]);
+        sh.splineThru(pts.slice(1).map(([x, y]) => new THREE.Vector2(x, y)));
+        const g = new THREE.ShapeGeometry(sh, 24);
+        if (rays) {
+          const ray = new THREE.Group();
+          const rayMat = new THREE.MeshBasicMaterial({ color: 0xd8ffc0, transparent: true, opacity: 0.7 });
+          rays.forEach(([x, y]) => {
+            const len = Math.hypot(x - rays.base[0], y - rays.base[1]);
+            const r = new THREE.Mesh(new THREE.CylinderGeometry(0.0025, 0.004, len, 4), rayMat);
+            r.position.set((x + rays.base[0]) / 2, (y + rays.base[1]) / 2, 0.002);
+            r.rotation.z = Math.atan2(y - rays.base[1], x - rays.base[0]) - Math.PI / 2;
+            ray.add(r);
+          });
+          g.userData.rays = ray;
+        }
+        return g;
+      };
+      const withRays = (geo, mat) => {
+        const m = new THREE.Mesh(geo, mat);
+        if (geo.userData.rays) m.add(geo.userData.rays);
+        return m;
+      };
+      // vây lưng (mặt phẳng YZ)
+      const dRays = [[0.08, 0.3], [-0.02, 0.34], [-0.12, 0.3], [-0.2, 0.22]]; dRays.base = [0, 0.13];
+      const dorsal = withRays(shape([[0.16, 0.13], [0.1, 0.25], [0.0, 0.33], [-0.12, 0.31], [-0.22, 0.2], [-0.27, 0.12], [0.16, 0.13]], dRays), M.fin);
+      dorsal.rotation.y = -Math.PI / 2;
+      F.add(dorsal);
+      const pects = [-1, 1].map((s) => {
+        const pv = new THREE.Group();
+        pv.position.set(s * 0.12, -0.07, 0.14);
+        const fin = new THREE.Mesh(shape([[0, 0], [0.12, -0.02], [0.17, -0.08], [0.13, -0.12], [0.03, -0.05], [0, 0]]), M.fin);
+        fin.scale.x = s;
+        fin.rotation.x = -Math.PI / 2;
+        pv.add(fin);
+        F.add(pv);
+        return pv;
+      });
+      const tailPivot = new THREE.Group();
+      tailPivot.position.set(0, 0, -0.52);
+      const tRays = [[-0.3, 0.24], [-0.22, 0.1], [-0.2, -0.08], [-0.3, -0.22]]; tRays.base = [0, 0];
+      const tailFin = withRays(shape([[0, 0.03], [-0.14, 0.14], [-0.3, 0.27], [-0.33, 0.18], [-0.21, 0.01], [-0.33, -0.17], [-0.3, -0.25], [-0.14, -0.12], [0, -0.03]], tRays), M.fin);
+      tailFin.rotation.y = -Math.PI / 2;
+      tailPivot.add(tailFin);
+      F.add(tailPivot);
+      return { root: F, uTime, tailPivot, dorsal, pects };
+    }
+
+    /** Lượt 3 – Cá cây: bơi lượn chữ S giữa không trung, vẫy vây lưng/vây đuôi mềm mại */
+    _spawnWoodFish(start, targetGetter, onHit) {
+      const M = this._woodMats();
+      const root = new THREE.Group();
+      this.scene.add(root);
+      const fish = this._buildWoodFish(M);
+      fish.root.scale.setScalar(1.5);
+      root.add(fish.root);
+      const trail = this._createTrail('wood', 80, { mode: 2, coreHex: 0x2f8f3a, edgeHex: 0xb8ff8a });
+      root.add(trail.sys.points);
+      const tgt0 = targetGetter().clone();
+      const fwd = new THREE.Vector3(tgt0.x - start.x, 0, tgt0.z - start.z);
+      const dist = Math.max(2, fwd.length());
+      fwd.normalize();
+      const side = new THREE.Vector3(fwd.z, 0, -fwd.x);
+      const dur = THREE.MathUtils.clamp(dist / 8.5, 0.55, 0.95);
+      const vfx = this;
+      let hit = false;
+      const prev = start.clone();
+      const pos = new THREE.Vector3();
+      const look = new THREE.Vector3();
+      fish.root.position.copy(start);
+      return this._add({
+        obj: root,
+        age: 0,
+        duration: dur + 0.45,
+        update(dt) {
+          const t = Math.min(1, this.age / dur);
+          const tgt = targetGetter();
+          const e = t * t * (3 - 2 * t);
+          pos.lerpVectors(start, tgt, e)
+            .addScaledVector(side, Math.sin(t * Math.PI * 2.2) * 0.75 * (1 - t))
+            .add(look.set(0, Math.sin(t * Math.PI) * 0.6, 0));
+          if (hit) pos.addScaledVector(fwd, (this.age - dur) * 3);
+          fish.root.position.copy(pos);
+          look.subVectors(pos, prev);
+          if (look.lengthSq() > 1e-7) fish.root.lookAt(look.normalize().add(pos));
+          prev.copy(pos);
+          fish.uTime.value = this.age;
+          fish.tailPivot.rotation.y = Math.sin(this.age * 13 - 1.2) * 0.55;
+          fish.dorsal.rotation.z = Math.sin(this.age * 9) * 0.08;
+          fish.pects.forEach((p, i) => { p.rotation.z = (i ? -1 : 1) * (0.2 + Math.sin(this.age * 11) * 0.35); });
+          if (!hit && t < 1) {
+            trail.acc += dt * 90;
+            const n = Math.floor(trail.acc);
+            trail.acc -= n;
+            vfx._emitTrail(trail, n, pos, 0.25, (v) => v.set((Math.random() - 0.5) * 0.5, 0.3 + Math.random() * 0.5, (Math.random() - 0.5) * 0.5), [0.3, 0.55], [0.16, 0.3]);
+          }
+          if (!hit && t >= 1) {
+            hit = true;
+            vfx._woodImpact(trail, tgt, 1);
+            if (onHit) onHit();
+          }
+          if (hit) fish.root.scale.setScalar(Math.max(0.001, 1.5 * (1 - (this.age - dur) / 0.3)));
+          vfx._tickTrail(trail, dt, 0.75, 1.2);
+        },
+      });
+    }
+
     clearAll() {
       for (let i = 0; i < this.effects.length; i++) {
         this._disposeObject(this.effects[i].obj);
