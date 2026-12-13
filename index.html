@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="data:," />
+  <title>Lôi Đài Tu Tiên — DPS Arena</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #05070d; font-family: system-ui, sans-serif; }
+    #app canvas { display: block; }
+    #floating-layer { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+    #floating-layer > * { position: absolute; font-weight: 800; color: #fff; text-shadow: 0 2px 6px #000; white-space: nowrap; }
+    #hud { position: fixed; left: 14px; top: 12px; color: #e8f0ff; font-size: 14px; line-height: 1.45;
+      background: rgba(6, 10, 20, 0.55); padding: 8px 12px; border-radius: 8px; pointer-events: none; }
+    #hud span { opacity: 0.6; }
+    #hud .keys { opacity: 0.55; font-size: 12px; margin-top: 2px; }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <div id="floating-layer"></div>
+  <div id="hud"></div>
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>
