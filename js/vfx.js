@@ -3260,6 +3260,150 @@
       }
     }
 
+    // =====================================================================
+    // ĐÁNH THƯỜNG RIÊNG TỪNG HỆ DPS
+    // =====================================================================
+
+    /** Điểm vào duy nhất cho đòn đánh thường của 5 hệ DPS */
+    spawnDpsBasicAttack(elemId, comboIdx, startPos, targetGetter, onHit, rig) {
+      const start = startPos.clone();
+      if (elemId === 'fire') return this._spawnFireFlameBolt(start, targetGetter, onHit, comboIdx);
+      if (elemId === 'lightning' && this._spawnLightningRift) return this._spawnLightningRift(start, targetGetter, onHit, comboIdx);
+      if (elemId === 'wood' && this._spawnWoodBeast) return this._spawnWoodBeast(start, targetGetter, onHit, comboIdx);
+      if (elemId === 'water' && this._spawnWaterDragonHead) return this._spawnWaterDragonHead(start, targetGetter, onHit, comboIdx);
+      if (elemId === 'ice' && this._spawnIceShardCluster) return this._spawnIceShardCluster(start, targetGetter, onHit, comboIdx);
+      const e = Game.Config.ELEMENTS[elemId];
+      const yaw = rig ? rig.root.rotation.y : 0;
+      this.spawnSlashArc(start, yaw, e.colorInt, e.secondaryInt, 1, comboIdx);
+      if (onHit) onHit();
+      return null;
+    }
+
+    /**
+     * Hệ hạt lưỡi lửa/sương nhiễu trong không gian thế giới cho đạn đòn đánh (dùng shader của models.js).
+     * mode 0: lửa thật (cộng sáng) · 1: sương mềm · 2: lửa màu nguyên tố (coreHex → edgeHex)
+     */
+    _createTrail(elemId, count, opts) {
+      const sys = Game.Models.createFlameSystem(Game.Config.ELEMENTS[elemId], count, opts);
+      const st = [];
+      for (let i = 0; i < count; i++) st.push({ life: 1, max: 1, size: 0, vel: new THREE.Vector3() });
+      return { sys, st, next: 0, acc: 0, time: 0 };
+    }
+
+    _emitTrail(tr, n, pos, jitter, velFn, life, size) {
+      const s = tr.sys;
+      for (let k = 0; k < n; k++) {
+        const i = tr.next;
+        tr.next = (tr.next + 1) % s.count;
+        const p = tr.st[i];
+        p.life = 0;
+        p.max = life[0] + Math.random() * (life[1] - life[0]);
+        p.size = size[0] + Math.random() * (size[1] - size[0]);
+        s.positions[i * 3] = pos.x + (Math.random() - 0.5) * jitter;
+        s.positions[i * 3 + 1] = pos.y + (Math.random() - 0.5) * jitter;
+        s.positions[i * 3 + 2] = pos.z + (Math.random() - 0.5) * jitter;
+        velFn(p.vel, k);
+      }
+    }
+
+    _tickTrail(tr, dt, alphaPeak, drag) {
+      const s = tr.sys;
+      tr.time += dt;
+      s.mat.uniforms.uTime.value = tr.time;
+      const damp = drag ? Math.exp(-drag * dt) : 1;
+      for (let i = 0; i < s.count; i++) {
+        const p = tr.st[i];
+        p.life += dt;
+        const u = p.life / p.max;
+        if (u >= 1) { s.alphas[i] = 0; continue; }
+        p.vel.multiplyScalar(damp);
+        s.positions[i * 3] += p.vel.x * dt;
+        s.positions[i * 3 + 1] += p.vel.y * dt;
+        s.positions[i * 3 + 2] += p.vel.z * dt;
+        s.sizes[i] = p.size * (0.45 + Math.min(1, u * 4) * 0.75);
+        s.alphas[i] = alphaPeak * Math.min(1, u * 7) * (1 - u * u);
+      }
+      s.geo.attributes.position.needsUpdate = true;
+      s.geo.attributes.aSize.needsUpdate = true;
+      s.geo.attributes.aAlpha.needsUpdate = true;
+    }
+
+    /** HỎA: 1 ngọn lửa 3D (lõi trắng nóng + đầu lửa liếm + đuôi lửa cuộn) lao thẳng về phía trước */
+    _spawnFireFlameBolt(start, targetGetter, onHit, comboIdx) {
+      const root = new THREE.Group();
+      this.scene.add(root);
+      const trail = this._createTrail('fire', 220, { additive: true, mode: 0 });
+      root.add(trail.sys.points);
+
+      const head = new THREE.Group();
+      const core = new THREE.Mesh(
+        new THREE.SphereGeometry(0.15, 20, 14),
+        new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 1.7, 0.6) })
+      );
+      core.scale.set(1, 1, 1.6);
+      const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: this._glowTex, color: 0xff6a1a, transparent: true, opacity: 0.85,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      }));
+      glow.scale.set(2.2, 2.2, 1);
+      head.add(core, glow);
+      head.position.copy(start);
+      root.add(head);
+
+      const tgt0 = targetGetter().clone();
+      const dist = Math.max(1.5, start.distanceTo(tgt0));
+      const flight = THREE.MathUtils.clamp(dist / 19, 0.16, 0.6);
+      const dir = new THREE.Vector3();
+      const prev = start.clone();
+      const scale = comboIdx % 3 === 2 ? 1.35 : 1;
+      let hit = false;
+      const vfx = this;
+      const tmp = new THREE.Vector3();
+
+      return this._add({
+        obj: root,
+        age: 0,
+        duration: flight + 0.7,
+        update(dt) {
+          const t = Math.min(1, this.age / flight);
+          if (!hit) {
+            const tgt = targetGetter();
+            const e = t * t * (3 - 2 * t) * 0.35 + t * 0.65; // tăng tốc nhẹ khi rời lưỡi kiếm
+            prev.copy(head.position);
+            head.position.lerpVectors(start, tgt, e);
+            head.position.y += Math.sin(t * Math.PI) * 0.25;
+            dir.subVectors(head.position, prev);
+            const sp = dir.length() / Math.max(dt, 1e-4);
+            if (dir.lengthSq() > 1e-8) { dir.normalize(); head.lookAt(tmp.copy(head.position).add(dir)); }
+            core.scale.setScalar(scale * (1 + Math.sin(this.age * 60) * 0.08)).z *= 1.6;
+            // đuôi lửa: hạt sinh liên tục, trôi ngược hướng bay rồi bốc lên
+            trail.acc += dt * 480;
+            const n = Math.floor(trail.acc);
+            trail.acc -= n;
+            vfx._emitTrail(trail, n, head.position, 0.16 * scale, (v) => v.set(
+              -dir.x * sp * 0.12 + (Math.random() - 0.5) * 1.1,
+              -dir.y * sp * 0.12 + 0.9 + Math.random() * 1.1,
+              -dir.z * sp * 0.12 + (Math.random() - 0.5) * 1.1
+            ), [0.18, 0.42], [0.5 * scale, 0.95 * scale]);
+            if (t >= 1) {
+              hit = true;
+              head.visible = false;
+              // bùng nổ: lưỡi lửa toả tròn + tàn lửa + vòng sóng nhiệt
+              vfx._emitTrail(trail, 46, head.position, 0.3, (v) => {
+                const a = Math.random() * Math.PI * 2;
+                const s = 1.6 + Math.random() * 2.4;
+                v.set(Math.cos(a) * s, 1.2 + Math.random() * 2.2, Math.sin(a) * s);
+              }, [0.3, 0.6], [0.5 * scale, 0.95 * scale]);
+              vfx.spawnParticleBurst(head.position, 0xff7a24, 22, 5.5, 0.22, 0.55);
+              vfx.spawnShockwave(head.position, 0xff5a1f, 1.6 * scale, 0.35);
+              if (onHit) onHit();
+            }
+          }
+          vfx._tickTrail(trail, dt, 0.7, 1.6);
+        },
+      });
+    }
+
     clearAll() {
       for (let i = 0; i < this.effects.length; i++) {
         this._disposeObject(this.effects[i].obj);

@@ -458,6 +458,7 @@
         uCoreColor: { value: new THREE.Color(coreColor) },
         uEdgeColor: { value: new THREE.Color(edgeColor) },
         uBuffMix: { value: 0 },
+        uMode: { value: o.mode !== undefined ? o.mode : 2 },
       },
       transparent: true,
       depthWrite: false,
@@ -484,41 +485,75 @@
         uniform vec3 uCoreColor;
         uniform vec3 uEdgeColor;
         uniform float uBuffMix;
+        uniform float uMode; // 0 = lưỡi lửa thật (hệ Hỏa), 1 = âm khí sương lạnh (hệ Băng), 2 = lửa bóng tối màu nguyên tố
         varying float vAlpha;
         varying float vSeed;
 
+        float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float vnoise(vec2 p) {
+          vec2 i = floor(p); vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+        }
+        float fbm(vec2 p) {
+          float v = 0.0; float a = 0.5;
+          for (int i = 0; i < 4; i++) { v += a * vnoise(p); p *= 2.03; a *= 0.5; }
+          return v;
+        }
+
         void main() {
           if (vAlpha <= 0.01) discard;
-
-          // WebGL gl_PointCoord.y = 0 ở trên cùng, 1 ở đáy -> đảo lại để fy = 0 ở đáy, 1 ở đỉnh ngọn lửa
           float fy = 1.0 - gl_PointCoord.y;
           float fx = gl_PointCoord.x - 0.5;
-
-          // Ngọn lửa uốn éo chữ S mềm mại khi bốc lên
           float phase = vSeed * 6.2831853;
-          float sway = sin(fy * 5.6 - uTime * 8.5 + phase) * 0.085 * fy;
+          vec2 nUv = vec2(fx * 3.2 + vSeed * 17.0, fy * 2.6 - uTime * 2.4 - vSeed * 9.0);
+
+          if (uMode > 0.5 && uMode < 1.5) {
+            // Âm khí: búi sương mềm, mép bị gió xé vụn bằng nhiễu
+            vec2 c = gl_PointCoord - 0.5;
+            float r = length(c) * 2.0;
+            float n = fbm(c * 3.5 + vec2(vSeed * 11.0, uTime * 0.35));
+            float d = smoothstep(1.0, 0.15, r + (n - 0.5) * 0.7);
+            float a = d * vAlpha * (0.55 + 0.45 * n);
+            if (a < 0.02) discard;
+            vec3 col = mix(uEdgeColor, uCoreColor, smoothstep(0.25, 0.9, d * n * 1.6));
+            gl_FragColor = vec4(col, a * 0.75);
+            return;
+          }
+
+          // Lưỡi lửa: thân giọt nước, uốn chữ S theo nhiễu, mép bị nhiễu ăn mòn
+          float n1 = fbm(nUv);
+          float sway = (sin(fy * 5.0 - uTime * 7.5 + phase) * 0.05 + (n1 - 0.5) * 0.16) * fy;
           float x = fx - sway;
+          float widthProfile = 0.3 * sin(clamp(fy * 0.92 + 0.06, 0.0, 1.0) * 3.1415926) * (1.0 - 0.62 * fy) + 0.008;
+          float baseRound = max(0.0, (0.12 - fy) / 0.12);
+          float dist = length(vec2(x / max(0.02, widthProfile), baseRound));
+          float body = 1.0 - dist;
+          float n2 = fbm(nUv * 2.1 + 3.7);
+          body -= (n2 - 0.35) * (0.3 + 0.9 * fy);
+          float density = smoothstep(0.0, 0.42, body) * smoothstep(0.0, 0.08, fy);
+          float a = density * vAlpha;
+          if (a < 0.02) discard;
 
-          // Hình khối lưỡi lửa chuẩn giọt nước vuốt nhọn mềm mại ở đỉnh
-          float widthProfile = 0.34 * sin(clamp(fy, 0.0, 1.0) * 3.1415926) * (1.0 - 0.54 * fy) + 0.012;
-          float baseRound = max(0.0, (0.14 - fy) / 0.14);
-          float dist = sqrt((x / max(0.02, widthProfile)) * (x / max(0.02, widthProfile)) + baseRound * baseRound);
-
-          // Gợn nhẹ ở mép lửa cho cảm giác lửa cháy sống động
-          float flicker = sin(fy * 14.0 - uTime * 13.0 + phase * 2.0) * 0.06;
-          float bodyMask = smoothstep(1.0 + flicker, 0.18, dist);
-          float topBotFade = smoothstep(0.0, 0.18, fy) * smoothstep(0.98, 0.68, fy);
-          float flame = bodyMask * topBotFade;
-
-          float alpha = flame * vAlpha;
-          if (alpha < 0.025) discard;
-
-          // Lõi ngọn lửa đen sâu trùng khít màu cơ thể, viền ngoài phảng phất sắc khói nguyên tố
-          float coreMask = smoothstep(0.22, 0.72, flame);
-          vec3 edgeCol = mix(uEdgeColor, vec3(1.0, 0.25, 0.05), uBuffMix);
-          vec3 col = mix(edgeCol, uCoreColor, coreMask);
-
-          gl_FragColor = vec4(col, alpha);
+          // Nhiệt độ: lõi đáy nóng nhất, nguội dần lên đỉnh và ra mép
+          float heat = clamp(body * 1.15 * (1.0 - fy * 0.9), 0.0, 1.0);
+          vec3 col;
+          if (uMode < 0.5) {
+            vec3 smoke = vec3(0.16, 0.03, 0.01);
+            vec3 red = vec3(0.92, 0.14, 0.02);
+            vec3 orange = vec3(1.0, 0.48, 0.08);
+            vec3 hot = vec3(1.0, 0.9, 0.62);
+            col = mix(smoke, red, smoothstep(0.0, 0.15, heat));
+            col = mix(col, orange, smoothstep(0.2, 0.5, heat));
+            col = mix(col, hot, smoothstep(0.68, 1.0, heat));
+            col *= 0.85;
+            col *= 1.0 + smoothstep(0.75, 1.0, heat) * 0.55; // HDR nhẹ cho bloom ở lõi
+            col = mix(col, vec3(1.0, 0.85, 0.3) * 1.6, uBuffMix * smoothstep(0.4, 1.0, heat));
+          } else {
+            vec3 edgeCol = mix(uEdgeColor, vec3(1.0, 0.25, 0.05), uBuffMix);
+            col = mix(edgeCol, uCoreColor, smoothstep(0.2, 0.75, heat));
+          }
+          gl_FragColor = vec4(col, a);
         }
       `,
     });
@@ -934,6 +969,124 @@
     });
     geo.translate(0, 0, -(depth || 0.020) * 0.5);
     return geo;
+  }
+
+  /**
+   * Lưỡi kiếm sắc thật: quét mặt cắt (1 lưỡi: hình thấu kính vát; 2 lưỡi: hình thoi có sống giữa)
+   * dọc sống kiếm cong, mặt phẳng từng mặt (flat) để các đường mài bắt sáng sắc nét.
+   * o: { length, width, thickness, baseY, curve, taper, tipStart, doubleEdge, segments }
+   * geo.userData.edgeAt(t, outVec) trả điểm trên lưỡi cắt (t: 0 chuôi → 1 mũi).
+   */
+  function createSharpBladeGeo(o) {
+    const L = o.length;
+    const segs = o.segments || 36;
+    const curve = o.curve || 0;
+    const w0 = o.width;
+    const th0 = o.thickness;
+    const baseY = o.baseY || 0;
+    const tipStart = o.tipStart !== undefined ? o.tipStart : 0.84;
+    const taper = o.taper !== undefined ? o.taper : 0.3;
+    const dbl = !!o.doubleEdge;
+
+    const frame = (t) => {
+      let w = w0 * (1 - taper * t);
+      if (t > tipStart) w *= Math.sqrt(Math.max(0, (1 - t) / (1 - tipStart)));
+      const th = th0 * Math.pow(Math.max(w, 1e-4) / w0, 0.55);
+      return { x: curve * t * t, y: baseY + t * L, w, th };
+    };
+    const section = (t) => {
+      const f = frame(t);
+      if (dbl) {
+        return [
+          [f.x + f.w * 0.5, f.y, 0],
+          [f.x, f.y, f.th],
+          [f.x - f.w * 0.5, f.y, 0],
+          [f.x, f.y, -f.th],
+        ];
+      }
+      // lưỡi cắt (+x) · gờ vát trên/dưới · sống kiếm dày (−x)
+      return [
+        [f.x + f.w * 0.72, f.y, 0],
+        [f.x + f.w * 0.08, f.y, f.th],
+        [f.x - f.w * 0.28, f.y, f.th * 0.82],
+        [f.x - f.w * 0.28, f.y, -f.th * 0.82],
+        [f.x + f.w * 0.08, f.y, -f.th],
+      ];
+    };
+
+    const pos = [];
+    const tri = (a, b, c) => pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+    let prev = section(0);
+    const n = prev.length;
+    // nắp chuôi
+    for (let k = 1; k < n - 1; k++) tri(prev[0], prev[k + 1], prev[k]);
+    for (let i = 1; i <= segs; i++) {
+      const cur = section(i / segs);
+      for (let k = 0; k < n; k++) {
+        const k2 = (k + 1) % n;
+        tri(prev[k], prev[k2], cur[k2]);
+        tri(prev[k], cur[k2], cur[k]);
+      }
+      prev = cur;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.computeVertexNormals();
+    geo.userData.edgeAt = (t, out) => {
+      const f = frame(t);
+      return out.set(f.x + f.w * (dbl ? 0.5 : 0.72), f.y, 0);
+    };
+    geo.userData.spineAt = (t, out) => {
+      const f = frame(t);
+      return out.set(f.x, f.y, 0);
+    };
+    return geo;
+  }
+
+  /** Dải phát sáng mảnh bám theo lưỡi cắt (mép kiếm nung đỏ / băng tinh / nước) */
+  function createBladeEdgeGlow(bladeGeo, radius, mat, t0, t1) {
+    const pts = [];
+    const a = t0 !== undefined ? t0 : 0.02;
+    const b = t1 !== undefined ? t1 : 0.995;
+    for (let i = 0; i <= 24; i++) {
+      pts.push(bladeGeo.userData.edgeAt(a + (b - a) * (i / 24), new THREE.Vector3()));
+    }
+    const curve = new THREE.CatmullRomCurve3(pts);
+    return new THREE.Mesh(new THREE.TubeGeometry(curve, 48, radius, 5, false), mat);
+  }
+
+  /**
+   * Bộ phát hạt thế giới (world-trailing) dùng chung shader lưỡi lửa/sương nhiễu.
+   * spawn(rig, outVec) đặt điểm sinh trong hệ toạ độ local của rig.root; vel(outVec) vận tốc ban đầu.
+   */
+  function createRigEmitter(elemCfg, count, opts) {
+    const sys = createShadowFlameWispSystem(elemCfg, count, opts);
+    const state = [];
+    for (let i = 0; i < count; i++) {
+      state.push({
+        life: 0,
+        maxLife: 1,
+        size: 0.3,
+        vel: new THREE.Vector3(),
+        born: false,
+        delay: Math.random() * (opts.lifeMax || 0.6),
+      });
+    }
+    return {
+      sys,
+      state,
+      spawn: opts.spawn,
+      velocity: opts.velocity,
+      lifeMin: opts.lifeMin || 0.3,
+      lifeMax: opts.lifeMax || 0.6,
+      sizeMin: opts.sizeMin || 0.2,
+      sizeMax: opts.sizeMax || 0.4,
+      alpha: opts.alpha !== undefined ? opts.alpha : 0.8,
+      trail: opts.trail !== undefined ? opts.trail : 0.8,
+      floorY: opts.floorY,
+      floorSpread: opts.floorSpread || 0,
+      active: true,
+    };
   }
 
   function createSculptedHelmGeo(radius) {
@@ -1618,114 +1771,83 @@
     });
 
     if (weaponType === 'sword') {
-      // Chiến Đao Cong Răng Cưa Bóng Tối (Shadow-Serrated Odachi)
-      const pommel = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.10, 6), bladeMat);
+      // Viêm Hoàng Đao: lưỡi cong thép đen tôi lửa, mép lưỡi nung đỏ rực, chắn kiếm đồng, chuôi quấn da
+      const steelMat = new THREE.MeshPhysicalMaterial({
+        color: 0x2b2421,
+        metalness: 0.88,
+        roughness: 0.26,
+        clearcoat: 0.5,
+        clearcoatRoughness: 0.2,
+        emissive: 0x3a0700,
+        emissiveIntensity: 0.6,
+      });
+      steelMat.userData.envIntensity = 1.1;
+      const bronzeMat = new THREE.MeshStandardMaterial({ color: 0xb4772c, metalness: 1.0, roughness: 0.32 });
+      bronzeMat.userData.envIntensity = 1.0;
+      const leatherMat = new THREE.MeshStandardMaterial({ color: 0x2a0d07, roughness: 0.72, metalness: 0.05 });
+      const moltenMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 0.72, 0.12) });
+
+      const bladeGeo = createSharpBladeGeo({
+        length: 1.16, width: 0.15, thickness: 0.019, baseY: 0.25, curve: 0.14, taper: 0.22, tipStart: 0.86, segments: 44,
+      });
+      const bladeBody = new THREE.Mesh(bladeGeo, steelMat);
+      const moltenEdge = createBladeEdgeGlow(bladeGeo, 0.0055, moltenMat, 0.03, 0.992);
+      // vân lửa tôi (hamon) chạy dọc thân lưỡi, hơi lùi vào trong lưỡi cắt
+      const hamonPts = [];
+      const tmpH = new THREE.Vector3();
+      for (let i = 0; i <= 30; i++) {
+        const t = 0.05 + (i / 30) * 0.8;
+        bladeGeo.userData.edgeAt(t, tmpH);
+        const sp = bladeGeo.userData.spineAt(t, new THREE.Vector3());
+        hamonPts.push(tmpH.clone().lerp(sp, 0.42 + Math.sin(t * 38) * 0.08));
+      }
+      const hamonMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 0.32, 0.05), transparent: true, opacity: 0.85 });
+      const hamonL = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(hamonPts), 60, 0.0024, 4), hamonMat);
+      hamonL.position.z = 0.013;
+      const hamonR = hamonL.clone();
+      hamonR.position.z = -0.013;
+
+      // Chắn kiếm (tsuba) hình hoa lửa + vòng habaki đồng
+      const tsubaShape = new THREE.Shape();
+      for (let i = 0; i <= 40; i++) {
+        const a = (i / 40) * Math.PI * 2;
+        const r = 0.078 + Math.pow(Math.abs(Math.sin(a * 2.5)), 3) * 0.022;
+        const x = Math.cos(a) * r * 1.25;
+        const y = Math.sin(a) * r;
+        if (i === 0) tsubaShape.moveTo(x, y); else tsubaShape.lineTo(x, y);
+      }
+      const tsuba = new THREE.Mesh(
+        new THREE.ExtrudeGeometry(tsubaShape, { depth: 0.016, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.004, bevelSegments: 2 }),
+        bronzeMat
+      );
+      tsuba.rotation.x = Math.PI / 2;
+      tsuba.position.y = 0.232;
+      const habaki = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 0.04), bronzeMat);
+      habaki.position.set(0.004, 0.27, 0);
+
+      // Chuôi: lõi + 9 vòng quấn da + bịt chuôi đồng
+      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.026, 0.44, 16), leatherMat);
+      grip.position.y = 0.0;
+      grip.scale.z = 0.8;
+      for (let w = 0; w < 9; w++) {
+        const wrap = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.0055, 6, 18), leatherMat);
+        wrap.rotation.x = Math.PI / 2;
+        wrap.rotation.y = (w % 2 ? 1 : -1) * 0.28;
+        wrap.position.y = -0.19 + w * 0.046;
+        wrap.scale.set(1, 0.82, 1);
+        group.add(wrap);
+      }
+      const pommel = new THREE.Mesh(new THREE.SphereGeometry(0.032, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.6), bronzeMat);
       pommel.rotation.x = Math.PI;
       pommel.position.y = -0.22;
+      const pommelRing = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.006, 8, 20), bronzeMat);
+      pommelRing.rotation.x = Math.PI / 2;
+      pommelRing.position.y = -0.215;
 
-      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.028, 0.38, 12), bladeMat);
-      grip.position.y = 0.0;
-
-      const tsuba = new THREE.Mesh(
-        createExtrudedBlade([
-          [-0.085, 0.20], [0.095, 0.22], [0.115, 0.25], [0.06, 0.27],
-          [-0.065, 0.26], [-0.10, 0.23],
-        ], 0.024, 0.006),
-        bladeMat
-      );
-      const collar = new THREE.Mesh(new THREE.OctahedronGeometry(0.038, 0), glowMat);
-      collar.scale.set(0.8, 1.3, 0.7);
-      collar.position.set(0, 0.24, 0);
-
-      // Lưỡi đao cong kèm 7 răng cưa dọc sống đao
-      const spinePts = [
-        [-0.032, 0.24],
-        [0.038, 0.24],
-        [0.056, 0.48],
-        [0.088, 0.78],
-        [0.138, 1.12],
-        [0.208, 1.46],
-        [0.268, 1.72],
-        [0.165, 1.66],
-        [0.175, 1.55],
-        [0.130, 1.47],
-        [0.140, 1.36],
-        [0.098, 1.28],
-        [0.106, 1.17],
-        [0.068, 1.09],
-        [0.076, 0.98],
-        [0.042, 0.90],
-        [0.048, 0.79],
-        [0.018, 0.71],
-        [0.022, 0.60],
-        [-0.005, 0.52],
-        [-0.002, 0.42],
-        [-0.024, 0.34],
-      ];
-      const bladeBody = new THREE.Mesh(createExtrudedBlade(spinePts, 0.016, 0.007), bladeMat);
-
-      // Mạch năng lượng mảnh chạy dọc độ cong lưỡi đao
-      const veinPts = [
-        [0.016, 0.30], [0.028, 0.30], [0.048, 0.55], [0.082, 0.86],
-        [0.132, 1.18], [0.196, 1.48], [0.246, 1.68], [0.184, 1.47],
-        [0.120, 1.17], [0.070, 0.85], [0.038, 0.54],
-      ];
-      const bladeVein = new THREE.Mesh(createExtrudedBlade(veinPts, 0.019, 0.002), glowMat);
-
-      // Ngọn lửa đỏ rực tỏa ra liên tục dọc lưỡi Hỏa Kiếm (phát sáng mạnh hơn khi bật Hỏa E)
-      const flameShell = new THREE.Group();
-      const innerFlame = new THREE.Mesh(
-        new THREE.ConeGeometry(0.14, 1.58, 12, 1, true),
-        new THREE.MeshBasicMaterial({
-          color: 0xffd24d,
-          transparent: true,
-          opacity: 0.62,
-          side: THREE.DoubleSide,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-        })
-      );
-      innerFlame.position.set(0.10, 1.04, 0);
-      innerFlame.rotation.z = -0.14;
-      const outerFlame = new THREE.Mesh(
-        new THREE.ConeGeometry(0.22, 1.78, 12, 1, true),
-        new THREE.MeshBasicMaterial({
-          color: 0xff360a,
-          transparent: true,
-          opacity: 0.56,
-          side: THREE.DoubleSide,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-        })
-      );
-      outerFlame.position.set(0.10, 1.08, 0);
-      outerFlame.rotation.z = -0.14;
-      // Các lưỡi lửa đỏ nhỏ bốc dọc theo sống kiếm
-      const redTongueMat = new THREE.MeshBasicMaterial({
-        color: 0xff2a08,
-        transparent: true,
-        opacity: 0.78,
-        side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      });
-      const bladeTongues = [];
-      for (let f = 0; f < 5; f++) {
-        const yOff = 0.42 + f * 0.28;
-        const tongue = new THREE.Mesh(new THREE.ConeGeometry(0.068 + (f % 2) * 0.02, 0.36 + (f % 3) * 0.08, 6), redTongueMat);
-        tongue.position.set(0.03 + f * 0.048, yOff, (f % 2 === 0 ? 1 : -1) * 0.022);
-        tongue.rotation.z = -0.28 - (f % 2) * 0.14;
-        flameShell.add(tongue);
-        bladeTongues.push(tongue);
-      }
-      flameShell.add(innerFlame, outerFlame);
-      flameShell.visible = elemCfg.id === 'fire';
-      group.userData.alwaysFireBlade = elemCfg.id === 'fire';
-      group.userData.fireBladeAura = flameShell;
-      group.userData.bladeTongues = bladeTongues;
-
-      group.add(pommel, grip, tsuba, collar, bladeBody, bladeVein, flameShell);
-      group.userData.tipOffset = new THREE.Vector3(0.27, 1.74, 0);
+      group.add(pommel, pommelRing, grip, tsuba, habaki, bladeBody, moltenEdge, hamonL, hamonR);
+      group.userData.bladeGeo = bladeGeo;
+      group.userData.bladeEmitFire = true;
+      group.userData.tipOffset = bladeGeo.userData.edgeAt(1, new THREE.Vector3());
     } else if (weaponType === 'thunder_arms') {
       // Trên cổ tay thật có vòng phù văn lôi dẫn lực (2 cánh tay khổng lồ hóa thân sấm sét gắn ở vai)
       const wristArc = new THREE.Mesh(
@@ -2432,6 +2554,7 @@
       this._iceChillSystem = null;
       this._iceChillState = [];
       this._lightningSparks = [];
+      this._emitters = [];
       this._lightningSparkTimer = 0;
       this._floatingSwordAtk = { active: false, timer: 0, duration: 0.34, targetDist: 4.5, combo: 0 };
       this._tmpVecA = new THREE.Vector3();
@@ -3291,6 +3414,29 @@
         if (mainWep.userData.iceColdAura) {
           this.attachments.iceColdAura = mainWep.userData.iceColdAura;
         }
+        if (mainWep.userData.bladeEmitFire) {
+          // Lửa đỏ bốc liên tục dọc lưỡi, sinh trong không gian thế giới → kéo vệt lửa theo đường vung kiếm
+          const bladeGeo = mainWep.userData.bladeGeo;
+          const tmpBlade = new THREE.Vector3();
+          this._addEmitter(createRigEmitter(e, 72, {
+            role: this.role,
+            additive: true,
+            mode: 0,
+            lifeMin: 0.22,
+            lifeMax: 0.5,
+            sizeMin: 0.14,
+            sizeMax: 0.3,
+            alpha: 0.62,
+            trail: 0.85,
+            spawn: (rig, out) => {
+              bladeGeo.userData.edgeAt(0.06 + Math.random() * 0.9, tmpBlade);
+              tmpBlade.z += (Math.random() - 0.5) * 0.02;
+              mainWep.localToWorld(out.copy(tmpBlade));
+              rig.root.worldToLocal(out);
+            },
+            velocity: (out) => out.set((Math.random() - 0.5) * 0.35, 0.8 + Math.random() * 0.9, (Math.random() - 0.5) * 0.35),
+          }));
+        }
         if (this.config.weaponType === 'dual_blades') {
           const offWep = buildWeaponMesh('dual_blades', e, shadowBodyMat);
           this.parts.weaponMountL.add(offWep);
@@ -3396,10 +3542,13 @@
       this.parts.shadowPool = shadowPool;
 
       // --- LỚP 2: NGỌN LỬA / ÂM KHÍ GPU BỐC HOẶC PHẢ TỪ CƠ THỂ ---
-      const wispCount = isFireDps ? 140 : 120;
+      // Lôi/Thủy/Mộc DPS có hiệu ứng riêng (tia sét, thân nước đồng nhất, lốc xoáy) → không phủ lửa bóng tối
+      const noWisps = isLightningDps || isWaterDps || this.dpsElem === 'wood';
+      const wispCount = noWisps ? 0 : isFireDps ? 110 : 120;
       const wispSys = createShadowFlameWispSystem(e, wispCount, {
         role: this.role,
         additive: isFireDps,
+        mode: isFireDps ? 0 : isIceDps ? 1 : 2,
         coreHex: isFireDps ? 0xff2a08 : isIceDps ? 0xdff8ff : undefined,
         edgeHex: isFireDps ? 0xffb329 : isIceDps ? 0x62d9ff : undefined,
       });
@@ -3449,7 +3598,7 @@
             : isFireDps
             ? Math.sin(outAngle) * (0.22 + Math.random() * 0.34)
             : (Math.random() - 0.5) * 0.28,
-          baseSize: isIceDps ? 0.32 + Math.random() * 0.34 : isFireDps ? 0.30 + Math.random() * 0.38 : 0.26 + Math.random() * 0.34,
+          baseSize: isIceDps ? 0.32 + Math.random() * 0.34 : isFireDps ? 0.42 + Math.random() * 0.45 : 0.26 + Math.random() * 0.34,
           swirlPhase: Math.random() * Math.PI * 2,
           initialized: false,
         });
@@ -3836,6 +3985,55 @@
       this._floatingSwordAtk.duration = 0.34;
       this._floatingSwordAtk.targetDist = dist;
       this._floatingSwordAtk.combo = comboIdx || 0;
+    }
+
+    _addEmitter(em) {
+      this._emitters.push(em);
+      this._shadowShaders.push(em.sys.mat);
+      this.root.add(em.sys.points);
+      return em;
+    }
+
+    _tickEmitters(dt, localDelta) {
+      this.root.updateMatrixWorld(true);
+      const v = this._tmpVecA;
+      for (let e = 0; e < this._emitters.length; e++) {
+        const em = this._emitters[e];
+        const sys = em.sys;
+        const pos = sys.positions;
+        for (let i = 0; i < sys.count; i++) {
+          const s = em.state[i];
+          if (!s.born) {
+            s.delay -= dt;
+            sys.alphas[i] = 0;
+            if (s.delay > 0) continue;
+            s.born = true;
+            s.life = s.maxLife = 1; // ép sinh ngay bên dưới
+          }
+          s.life += dt;
+          if (s.life >= s.maxLife) {
+            if (!em.active) { sys.alphas[i] = 0; continue; }
+            s.life = 0;
+            s.maxLife = em.lifeMin + Math.random() * (em.lifeMax - em.lifeMin);
+            s.size = em.sizeMin + Math.random() * (em.sizeMax - em.sizeMin);
+            em.spawn(this, v);
+            pos[i * 3] = v.x; pos[i * 3 + 1] = v.y; pos[i * 3 + 2] = v.z;
+            em.velocity(s.vel);
+          } else {
+            const onFloor = em.floorY !== undefined && pos[i * 3 + 1] <= em.floorY;
+            const spread = onFloor ? em.floorSpread : 1;
+            pos[i * 3] += s.vel.x * dt * spread - localDelta.x * em.trail;
+            pos[i * 3 + 1] = onFloor ? em.floorY : pos[i * 3 + 1] + s.vel.y * dt - localDelta.y * em.trail;
+            pos[i * 3 + 2] += s.vel.z * dt * spread - localDelta.z * em.trail;
+          }
+          const u = s.life / s.maxLife;
+          sys.sizes[i] = s.size * (0.5 + smoothstep(0, 0.25, u) * 0.75);
+          sys.alphas[i] = em.alpha * smoothstep(0, 0.15, u) * (1 - smoothstep(0.5, 1, u));
+        }
+        sys.geo.attributes.position.needsUpdate = true;
+        sys.geo.attributes.aSize.needsUpdate = true;
+        sys.geo.attributes.aAlpha.needsUpdate = true;
+      }
     }
 
     _spawnWispAtJoint(idx, wisp, posArr) {
@@ -4529,12 +4727,14 @@
           const u = clamp(w.life / w.maxLife, 0, 1);
           const growth = smoothstep(0.0, 0.22, u) * (1.0 - smoothstep(0.45, 1.0, u) * 0.62);
           sizeArr[i] = w.baseSize * (0.45 + growth * 0.95);
-          alphaArr[i] = smoothstep(0.0, 0.18, u) * (1.0 - smoothstep(0.55, 1.0, u)) * (isIceDps ? 0.68 : 0.92);
+          alphaArr[i] = smoothstep(0.0, 0.18, u) * (1.0 - smoothstep(0.55, 1.0, u)) * (isIceDps ? 0.68 : 0.42);
         }
         ws.geo.attributes.position.needsUpdate = true;
         ws.geo.attributes.aSize.needsUpdate = true;
         ws.geo.attributes.aAlpha.needsUpdate = true;
       }
+
+      if (this._emitters.length && !frozen) this._tickEmitters(safeDt, localDelta);
 
       // HỆ BĂNG: Sương âm khí lạnh lẽo tỏa đều trên mặt đất dưới chân
       if (this._iceChillSystem && !frozen) {
@@ -4849,5 +5049,8 @@
     createCharacterModel: (charConfig, isBot) => new CharacterRig(charConfig, isBot),
     createMagicCircleTexture,
     createSoftGlowTexture,
+    createFlameSystem: createShadowFlameWispSystem,
+    createSharpBladeGeo,
+    createBladeEdgeGlow,
   };
 })(window);

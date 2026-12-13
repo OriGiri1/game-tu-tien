@@ -55,7 +55,7 @@ const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerH
 
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.55, 0.45, 0.82);
+const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.42, 0.38, 0.9);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
@@ -322,6 +322,31 @@ window.__game = {
   setCam(yaw, dist, close) { camState.yaw = yaw; if (dist) camState.dist = dist; camState.close = !!close; camState.init = false; },
   // tua nhanh mô phỏng theo bước dt cố định (không render) — để chụp khung giữa đòn đánh
   advance(seconds, dt = 1 / 60) { for (let t = 0; t < seconds; t += dt) { step(dt); updateCamera(dt); } },
+  // Chụp nhiều khung vào 1 tấm ghép (dev): shots = [{ elem, yaw, dist, close, act: 'j'|'e'|'q'|null, after: giây, crop: 0..1 }]
+  capture(shots, cols = 5) {
+    const W = 300, H = 380;
+    const rows = Math.ceil(shots.length / cols);
+    const tile = document.createElement('canvas');
+    tile.width = W * Math.min(cols, shots.length); tile.height = H * rows;
+    const tx = tile.getContext('2d');
+    shots.forEach((s, i) => {
+      if (s.elem && s.elem !== player.elem) setElement(s.elem);
+      this.setCam(s.yaw ?? 0.55, s.dist ?? 3.6, s.close ?? true);
+      this.advance(0.6);
+      if (s.act === 'j') { player.atkCd = 0; basicAttack(); } else if (s.act) castSkill(s.act);
+      if (s.after) this.advance(s.after);
+      composer.render();
+      const c = renderer.domElement; const cw = c.width, ch = c.height;
+      const crop = s.crop ?? 0.42; // phần chiều rộng lấy ở giữa
+      const sw = cw * crop, sh = Math.min(ch, sw * H / W);
+      tx.drawImage(c, (cw - sw) / 2, (ch - sh) / 2, sw, sh, (i % cols) * W, Math.floor(i / cols) * H, W, H);
+    });
+    let im = document.getElementById('__tile');
+    if (!im) { im = document.createElement('img'); im.id = '__tile'; im.style.cssText = 'position:fixed;left:0;top:0;max-width:100vw;max-height:100vh;z-index:99'; document.body.appendChild(im); }
+    im.src = tile.toDataURL('image/png');
+    return shots.length;
+  },
+  hideCapture() { const im = document.getElementById('__tile'); if (im) im.remove(); },
 };
 
 if (params.has('selftest')) {
