@@ -2116,28 +2116,27 @@
     const sign = side === 'L' ? -1 : 1;
     const armRoot = new THREE.Group();
 
-    const thunderBodyMat = new THREE.MeshStandardMaterial({
-      color: 0x3b1b7a,
-      emissive: 0x4f22b8,
-      emissiveIntensity: 0.92,
-      transparent: true,
-      opacity: 0.88,
-      roughness: 0.22,
-      metalness: 0.55,
+    const thunderBodyMat = new THREE.MeshPhysicalMaterial({
+      color: 0x1c0940,
+      emissive: 0x4a1bb8,
+      emissiveIntensity: 0.62,
+      roughness: 0.3,
+      metalness: 0.4,
+      clearcoat: 0.7,
+      clearcoatRoughness: 0.2,
     });
-    const thunderPlateMat = new THREE.MeshStandardMaterial({
-      color: 0x1a0b38,
-      emissive: 0x6236ff,
-      emissiveIntensity: 0.55,
-      roughness: 0.28,
-      metalness: 0.78,
+    thunderBodyMat.userData.envIntensity = 0.45;
+    const thunderPlateMat = new THREE.MeshPhysicalMaterial({
+      color: 0x120726,
+      emissive: 0x2a0f70,
+      emissiveIntensity: 0.35,
+      roughness: 0.24,
+      metalness: 0.92,
+      clearcoat: 0.8,
+      clearcoatRoughness: 0.15,
     });
-    const arcCoreMat = new THREE.MeshBasicMaterial({
-      color: 0x9cf7ff,
-      transparent: true,
-      opacity: 0.96,
-      blending: THREE.AdditiveBlending,
-    });
+    thunderPlateMat.userData.envIntensity = 1.2;
+    const arcCoreMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.55, 1.35, 1.7) });
     const arcPurpleMat = new THREE.MeshBasicMaterial({
       color: 0xb88cff,
       transparent: true,
@@ -2145,22 +2144,40 @@
       blending: THREE.AdditiveBlending,
     });
 
-    // 1. Vòng pháp ấn vai & Giáp vai Lôi Thần nhiều tầng sắc lẹm
+    // 1. Vòng pháp ấn vai (vành phù văn xoay) & Giáp vai Lôi Thần 3 tầng lá giáp cong ôm vai
     const shoulder = new THREE.Group();
-    const shHalo = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.022, 8, 28), arcCoreMat);
+    const shHalo = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.016, 10, 48), arcCoreMat);
     shHalo.rotation.y = Math.PI / 2;
-    const shHalo2 = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.014, 6, 6), arcPurpleMat);
+    for (let k = 0; k < 16; k++) {
+      const a = (k / 16) * Math.PI * 2;
+      const tick = new THREE.Mesh(new THREE.BoxGeometry(k % 4 === 0 ? 0.07 : 0.04, 0.012, 0.012), arcPurpleMat);
+      tick.position.set(Math.cos(a) * 0.36, Math.sin(a) * 0.36, 0);
+      tick.rotation.z = a;
+      shHalo.add(tick);
+    }
+    const shHalo2 = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.009, 6, 6), arcPurpleMat);
     shHalo2.rotation.y = Math.PI / 2;
-    const shBall = new THREE.Mesh(new THREE.SphereGeometry(0.19, 14, 12), thunderBodyMat);
-    const pauldronGeo = createExtrudedBlade([
-      [-0.08 * sign, 0.14], [0.24 * sign, 0.26], [0.34 * sign, 0.04],
-      [0.20 * sign, -0.14], [-0.06 * sign, -0.06],
-    ], 0.26, 0.024);
-    const pauldron = new THREE.Mesh(pauldronGeo, thunderPlateMat);
-    pauldron.position.set(sign * 0.06, 0.08, 0);
-    const pauldronRim = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), arcCoreMat);
-    pauldronRim.scale.set(0.6, 1.5, 0.6);
-    pauldronRim.position.set(sign * 0.24, 0.18, 0);
+    const shBall = new THREE.Mesh(new THREE.SphereGeometry(0.19, 24, 18), thunderBodyMat);
+    const pauldron = new THREE.Group();
+    const layers = [
+      { r: 0.215, h: 0.15, y: 0.13 },
+      { r: 0.245, h: 0.14, y: 0.03 },
+      { r: 0.275, h: 0.13, y: -0.07 },
+    ];
+    layers.forEach((L, i) => {
+      const plate = new THREE.Mesh(createCurvedPlateGeo(L.r * 0.9, L.r, L.h, Math.PI * 1.15, 24), thunderPlateMat);
+      plate.position.y = L.y;
+      pauldron.add(plate);
+      const rim = new THREE.Mesh(createCurvedPlateGeo(L.r * 1.012, L.r * 1.012, 0.014, Math.PI * 1.15, 24), i === 2 ? arcCoreMat : arcPurpleMat);
+      rim.position.y = L.y - L.h * 0.5;
+      pauldron.add(rim);
+    });
+    pauldron.rotation.y = sign * Math.PI / 2;
+    pauldron.rotation.z = sign * 0.28;
+    pauldron.position.set(sign * 0.04, 0.06, 0);
+    const pauldronRim = new THREE.Mesh(new THREE.OctahedronGeometry(0.07, 0), arcCoreMat);
+    pauldronRim.scale.set(0.6, 1.7, 0.6);
+    pauldronRim.position.set(sign * 0.12, 0.3, 0);
     shoulder.add(shHalo, shHalo2, shBall, pauldron, pauldronRim);
     armRoot.add(shoulder);
 
@@ -2232,67 +2249,98 @@
     coilRing.position.y = -0.36;
     elbow.add(coilRing);
 
-    // 4. Cổ tay & Bàn Tay Lôi Thần 5 ngón sắc nét
+    // 4. Cổ tay & Bàn Tay Lôi Thần: lòng bàn tay điêu khắc, 5 ngón 3 đốt (khớp lồng nhau để co duỗi), móng vuốt sét cong sắc
     const wrist = new THREE.Group();
     wrist.position.set(0, -0.62, 0);
     elbow.add(wrist);
 
-    const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.022, 8, 18), arcCoreMat);
+    const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.118, 0.02, 10, 30), arcCoreMat);
     cuff.rotation.x = Math.PI / 2;
-    const palm = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.11), thunderBodyMat);
-    palm.position.y = -0.15;
-    const palmArmor = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, 0.13), thunderPlateMat);
-    palmArmor.position.set(0, -0.14, -0.01);
-    const palmRune = new THREE.Mesh(new THREE.OctahedronGeometry(0.075, 0), arcCoreMat);
-    palmRune.scale.set(1, 1.2, 0.45);
-    palmRune.position.set(0, -0.14, 0.065);
-    wrist.add(cuff, palm, palmArmor, palmRune);
+    const wristJoint = new THREE.Mesh(new THREE.SphereGeometry(0.1, 22, 16), thunderBodyMat);
+    wristJoint.scale.set(1.15, 0.8, 0.72);
+    const palm = new THREE.Mesh(new THREE.CapsuleGeometry(0.095, 0.13, 8, 20), thunderBodyMat);
+    palm.scale.set(1.38, 1, 0.56);
+    palm.position.y = -0.17;
+    const backPlate = new THREE.Mesh(createCurvedPlateGeo(0.142, 0.13, 0.2, Math.PI * 0.95, 18), thunderPlateMat);
+    backPlate.rotation.y = Math.PI;
+    backPlate.scale.set(1, 1, 0.52);
+    backPlate.position.y = -0.16;
+    const backRidge = new THREE.Mesh(createCurvedPlateGeo(0.146, 0.146, 0.012, Math.PI * 0.95, 18), arcPurpleMat);
+    backRidge.rotation.y = Math.PI;
+    backRidge.scale.set(1, 1, 0.53);
+    backRidge.position.y = -0.255;
+    const palmCore = new THREE.Mesh(
+      new THREE.SphereGeometry(0.048, 18, 12),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.3, 2.4, 3.2) })
+    );
+    palmCore.scale.set(1, 1.15, 0.5);
+    palmCore.position.set(0, -0.17, 0.05);
+    const palmGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: createSoftGlowTexture(), color: 0x7fe6ff, transparent: true, opacity: 0.9,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    palmGlow.scale.set(0.42, 0.42, 1);
+    palmGlow.position.set(0, -0.17, 0.08);
+    wrist.add(cuff, wristJoint, palm, backPlate, backRidge, palmCore, palmGlow);
 
+    // Móng vuốt: lưỡi sắc 1 cạnh, uốn cong về phía lòng bàn tay (bake hướng: dọc −Y, cong +Z)
+    const makeClaw = (len, r) => {
+      const g = createSharpBladeGeo({ length: len, width: r * 1.5, thickness: r * 0.42, curve: len * 0.38, taper: 0.55, tipStart: 0.55, segments: 10 });
+      g.rotateY(-Math.PI / 2);
+      g.rotateZ(Math.PI);
+      g.computeVertexNormals();
+      return new THREE.Mesh(g, arcCoreMat);
+    };
+    const buildFinger = (len, r) => {
+      const fRoot = new THREE.Group();
+      const ratios = [0.44, 0.32, 0.24];
+      const joints = [];
+      let parent = fRoot;
+      let prevLen = 0;
+      for (let k = 0; k < 3; k++) {
+        const j = new THREE.Group();
+        j.position.y = -prevLen;
+        parent.add(j);
+        const segLen = len * ratios[k];
+        const rr = r * (1 - k * 0.14);
+        const knuckle = new THREE.Mesh(new THREE.SphereGeometry(rr * 1.08, 14, 10), k === 0 ? arcCoreMat : thunderBodyMat);
+        const seg = new THREE.Mesh(new THREE.CapsuleGeometry(rr * 0.92, Math.max(0.005, segLen - rr * 1.6), 4, 12), thunderBodyMat);
+        seg.position.y = -segLen * 0.5;
+        const plate = new THREE.Mesh(createCurvedPlateGeo(rr * 1.22, rr * 1.06, segLen * 0.72, Math.PI * 0.95, 10), thunderPlateMat);
+        plate.rotation.y = Math.PI;
+        plate.position.y = -segLen * 0.5;
+        j.add(knuckle, seg, plate);
+        joints.push(j);
+        parent = j;
+        prevLen = segLen;
+      }
+      const claw = makeClaw(len * 0.42, r);
+      claw.position.y = -prevLen + r * 0.3;
+      claw.position.z = r * 0.15;
+      parent.add(claw);
+      return { root: fRoot, joints };
+    };
+
+    const fingers = [];
     const fingerSpecs = [
-      { x: -0.105, len: 0.25, r: 0.027, splay: 0.12 },
-      { x: -0.036, len: 0.29, r: 0.029, splay: 0.03 },
-      { x: 0.034, len: 0.27, r: 0.028, splay: -0.04 },
-      { x: 0.102, len: 0.22, r: 0.024, splay: -0.12 },
+      { x: -0.098, len: 0.27, r: 0.025, splay: 0.11 },
+      { x: -0.033, len: 0.31, r: 0.027, splay: 0.03 },
+      { x: 0.033, len: 0.29, r: 0.026, splay: -0.03 },
+      { x: 0.096, len: 0.23, r: 0.022, splay: -0.11 },
     ];
     fingerSpecs.forEach((f) => {
-      const fg = new THREE.Group();
-      fg.position.set(f.x, -0.29, 0);
-      fg.rotation.z = f.splay;
-
-      const knuckle = new THREE.Mesh(new THREE.SphereGeometry(f.r * 1.15, 8, 8), arcCoreMat);
-      const seg1Len = f.len * 0.48;
-      const seg1 = new THREE.Mesh(new THREE.CylinderGeometry(f.r * 0.9, f.r, seg1Len, 8), thunderBodyMat);
-      seg1.position.y = -seg1Len * 0.5;
-      const midJ = new THREE.Mesh(new THREE.SphereGeometry(f.r, 8, 8), arcCoreMat);
-      midJ.position.y = -seg1Len;
-      const seg2Len = f.len * 0.52;
-      const seg2 = new THREE.Mesh(new THREE.CylinderGeometry(f.r * 0.52, f.r * 0.88, seg2Len, 8), thunderPlateMat);
-      seg2.position.set(0, -seg1Len - seg2Len * 0.48, 0.026);
-      seg2.rotation.x = -0.35;
-      const claw = new THREE.Mesh(new THREE.ConeGeometry(f.r * 0.55, 0.085, 5), arcCoreMat);
-      claw.rotation.x = Math.PI - 0.35;
-      claw.position.set(0, -seg1Len - seg2Len - 0.02, 0.048);
-
-      fg.add(knuckle, seg1, midJ, seg2, claw);
-      wrist.add(fg);
+      const fg = buildFinger(f.len, f.r);
+      fg.root.position.set(f.x, -0.29, 0.004);
+      fg.root.rotation.z = f.splay;
+      wrist.add(fg.root);
+      fingers.push(fg);
     });
-
-    // Ngón cái bên trong bàn tay
-    const thumb = new THREE.Group();
-    thumb.position.set(-sign * 0.155, -0.14, 0.03);
-    thumb.rotation.z = -sign * 0.65;
-    thumb.rotation.x = -0.32;
-    const tK = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 8), arcCoreMat);
-    const tS1 = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.030, 0.12, 8), thunderBodyMat);
-    tS1.position.y = -0.06;
-    const tS2 = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.025, 0.11, 8), thunderPlateMat);
-    tS2.position.set(sign * 0.015, -0.165, 0.015);
-    tS2.rotation.z = sign * 0.24;
-    const tClaw = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.065, 5), arcCoreMat);
-    tClaw.rotation.x = Math.PI;
-    tClaw.position.set(sign * 0.028, -0.24, 0.022);
-    thumb.add(tK, tS1, tS2, tClaw);
-    wrist.add(thumb);
+    // Ngón cái đối diện, 3 đốt, chếch vào lòng bàn tay
+    const thumb = buildFinger(0.22, 0.029);
+    thumb.root.position.set(-sign * 0.13, -0.1, 0.035);
+    thumb.root.rotation.set(-0.35, 0, -sign * 0.78);
+    wrist.add(thumb.root);
+    fingers.push(thumb);
 
     return {
       root: armRoot,
@@ -2301,6 +2349,9 @@
       wrist,
       shHalo,
       coilRing,
+      fingers,
+      palmGlow,
+      curl: 0.3,
     };
   }
 
@@ -4776,42 +4827,59 @@
 
       // HỆ LÔI: Tia lửa điện phóng từ cơ thể đen tím ra xung quanh + Hoạt ảnh 2 Cánh Tay Khổng Lồ Sấm Sét!
       if (p.lightningSparkGroup && !frozen) {
+        // Tia điện ziczac 3D: nhánh chính + nhánh rẽ, lõi trắng xanh nóng + quầng tím, sống ~0.1s rồi phóng tia mới
         this._lightningSparkTimer += safeDt;
-        if (this._lightningSparkTimer >= 0.085) {
+        const sg = p.lightningSparkGroup;
+        if (!this._sparkMats) {
+          this._sparkMats = {
+            core: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 2.4, 3.0) }),
+            halo: new THREE.MeshBasicMaterial({ color: 0x8f4dff, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false }),
+          };
+        }
+        const fade = 1 - this._lightningSparkTimer / 0.1;
+        this._sparkMats.halo.opacity = 0.45 * Math.max(0, fade);
+        if (this._lightningSparkTimer >= 0.1) {
           this._lightningSparkTimer = 0;
-          const sg = p.lightningSparkGroup;
           while (sg.children.length > 0) {
             const ch = sg.children[0];
             sg.remove(ch);
             if (ch.geometry) ch.geometry.dispose();
-            if (ch.material) ch.material.dispose();
           }
-          for (let b = 0; b < 5; b++) {
-            const ang = Math.random() * Math.PI * 2;
-            const y0 = 0.45 + Math.random() * 1.45;
-            const r0 = 0.24;
-            const r1 = 0.85 + Math.random() * 0.65;
-            const pts = [];
-            for (let s = 0; s <= 4; s++) {
-              const u = s / 4;
-              const rr = r0 + (r1 - r0) * u;
-              const jit = s > 0 && s < 4 ? 0.22 : 0;
-              pts.push(new THREE.Vector3(
-                Math.cos(ang) * rr + (Math.random() - 0.5) * jit,
-                y0 + (Math.random() - 0.5) * (0.35 * u + jit),
-                Math.sin(ang) * rr + (Math.random() - 0.5) * jit
-              ));
+          const zig = (from, dirV, len, segs, jit) => {
+            const pts = [from.clone()];
+            const side = new THREE.Vector3();
+            for (let k = 1; k <= segs; k++) {
+              const u = k / segs;
+              const q = from.clone().addScaledVector(dirV, len * u);
+              if (k < segs) {
+                side.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(jit * 2);
+                q.add(side);
+              }
+              pts.push(q);
             }
-            const line = new THREE.Line(
-              new THREE.BufferGeometry().setFromPoints(pts),
-              new THREE.LineBasicMaterial({
-                color: b % 2 === 0 ? 0x9cf7ff : 0xb37eff,
-                transparent: true,
-                opacity: 0.92,
-                blending: THREE.AdditiveBlending,
-              })
-            );
-            sg.add(line);
+            return pts;
+          };
+          const addBolt = (pts, r) => {
+            // đường gấp khúc thật (không làm mượt) → TubeGeometry trên CurvePath các đoạn thẳng
+            const path = new THREE.CurvePath();
+            for (let k = 0; k < pts.length - 1; k++) path.add(new THREE.LineCurve3(pts[k], pts[k + 1]));
+            sg.add(new THREE.Mesh(new THREE.TubeGeometry(path, pts.length * 2, r, 4, false), this._sparkMats.core));
+            sg.add(new THREE.Mesh(new THREE.TubeGeometry(path, pts.length * 2, r * 3.2, 5, false), this._sparkMats.halo));
+          };
+          const dirV = new THREE.Vector3();
+          const n = 4 + Math.floor(Math.random() * 3);
+          for (let b = 0; b < n; b++) {
+            const ang = Math.random() * Math.PI * 2;
+            const y0 = 0.4 + Math.random() * 1.5;
+            const from = new THREE.Vector3(Math.cos(ang) * 0.2, y0, Math.sin(ang) * 0.2);
+            dirV.set(Math.cos(ang), (Math.random() - 0.4) * 0.9, Math.sin(ang)).normalize();
+            const len = 0.6 + Math.random() * 0.8;
+            const main = zig(from, dirV, len, 7, 0.09);
+            addBolt(main, 0.007);
+            // nhánh rẽ từ giữa tia chính
+            const bi = 2 + Math.floor(Math.random() * 3);
+            const bdir = dirV.clone().add(new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5)).normalize();
+            addBolt(zig(main[bi], bdir, len * 0.45, 4, 0.06), 0.0045);
           }
         }
       }
@@ -4894,6 +4962,31 @@
         armR.wrist.rotation.x += (rWrX - armR.wrist.rotation.x) * tk;
         armR.shHalo.rotation.z = -elapsed * 2.8;
         armR.coilRing.rotation.z = elapsed * 4.5;
+
+        // Co duỗi 5 ngón: nắm đấm khi đấm/giáng, xoè vuốt khi xé, mở bàn khi thi triển
+        let lCurl = 0.32 + Math.sin(elapsed * 1.7) * 0.05;
+        let rCurl = 0.32 + Math.sin(elapsed * 1.7 + 1.3) * 0.05;
+        if (this.animState === 'attack') {
+          const c = this.comboIndex % 4;
+          if (c === 0) lCurl = 1.35;
+          else if (c === 1) rCurl = 1.35;
+          else if (c === 2) { lCurl = 0.62; rCurl = 0.62; }
+          else { lCurl = 1.2; rCurl = 1.2; }
+        } else if (this.animState === 'castE' || this.animState === 'castQ') {
+          lCurl = 0.05; rCurl = 0.05;
+        }
+        const ck = 1 - Math.exp(-22 * safeDt);
+        armL.curl += (lCurl - armL.curl) * ck;
+        armR.curl += (rCurl - armR.curl) * ck;
+        const jointW = [0.95, 1.15, 0.8];
+        [armL, armR].forEach((arm) => {
+          for (let f = 0; f < arm.fingers.length; f++) {
+            const fj = arm.fingers[f].joints;
+            const thumbScale = f === 4 ? 0.55 : 1;
+            for (let k = 0; k < fj.length; k++) fj[k].rotation.x = -arm.curl * jointW[k] * thumbScale;
+          }
+          arm.palmGlow.material.opacity = 0.65 + Math.sin(elapsed * 23 + arm.curl) * 0.2;
+        });
       }
 
       // HỆ THỦY: 2 Thanh Kiếm Bay Lơ Lửng phóng thẳng tới kẻ địch khi tấn công!

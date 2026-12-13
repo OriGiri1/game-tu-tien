@@ -288,7 +288,7 @@ function step(dt) {
 }
 
 function updateCamera(dt) {
-  const root = player.rig.root;
+  const root = camState.focus === 'dummy' ? dummy.root : player.rig.root;
   const h = camState.close ? 1.45 : 3.6;
   const d = camState.close ? Math.min(camState.dist, 4.5) : camState.dist;
   const target = _tmpA.set(root.position.x, root.position.y + (camState.close ? 1.2 : 1.4), root.position.z);
@@ -319,7 +319,7 @@ setElement(player.elem);
 window.__game = {
   THREE, scene, camera, renderer, applyEnv, composer, bloom, vfx, player, dummy,
   setElement, basicAttack, castSkill,
-  setCam(yaw, dist, close) { camState.yaw = yaw; if (dist) camState.dist = dist; camState.close = !!close; camState.init = false; },
+  setCam(yaw, dist, close, focus) { camState.yaw = yaw; if (dist) camState.dist = dist; camState.close = !!close; camState.focus = focus || null; camState.init = false; },
   // tua nhanh mô phỏng theo bước dt cố định (không render) — để chụp khung giữa đòn đánh
   advance(seconds, dt = 1 / 60) { for (let t = 0; t < seconds; t += dt) { step(dt); updateCamera(dt); } },
   // Chụp nhiều khung vào 1 tấm ghép (dev): shots = [{ elem, yaw, dist, close, act: 'j'|'e'|'q'|null, after: giây, crop: 0..1 }]
@@ -331,7 +331,7 @@ window.__game = {
     const tx = tile.getContext('2d');
     shots.forEach((s, i) => {
       if (s.elem && s.elem !== player.elem) setElement(s.elem);
-      this.setCam(s.yaw ?? 0.55, s.dist ?? 3.6, s.close ?? true);
+      this.setCam(s.yaw ?? 0.55, s.dist ?? 3.6, s.close ?? true, s.focus);
       this.advance(0.6);
       if (s.act === 'j') { player.atkCd = 0; basicAttack(); } else if (s.act) castSkill(s.act);
       if (s.after) this.advance(s.after);

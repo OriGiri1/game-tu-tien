@@ -418,6 +418,12 @@
   /**
    * Tạo đường sét gãy khúc (Lightning Bolt Line) giữa 2 điểm trong không gian 3D
    */
+  function easeOutBackLocal(t) {
+    const c1 = 1.70158;
+    const c3 = c1 + 1;
+    return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+  }
+
   function createLightningBoltLine(startPos, endPos, colorInt, jitter, steps) {
     const pts = [];
     const n = steps || 8;
@@ -3400,6 +3406,180 @@
             }
           }
           vfx._tickTrail(trail, dt, 0.7, 1.6);
+        },
+      });
+    }
+
+    /**
+     * LÔI: khe nứt không gian hình thoi mở ra ngay tại địch — viền nham nhở gai nhọn phát sáng tím-xanh,
+     * lõi hư không đen sâu, mảnh vỡ không gian văng ra, hồ quang nhảy giữa hai mép rồi khép lại.
+     */
+    _spawnLightningRift(start, targetGetter, onHit, comboIdx) {
+      const root = new THREE.Group();
+      this.scene.add(root);
+      const center = targetGetter().clone();
+      // xé không gian ngay trước mặt địch (phía người ra chiêu) để thấy rõ lõi hư không
+      const toCaster = new THREE.Vector3(start.x - center.x, 0, start.z - center.z);
+      if (toCaster.lengthSq() > 1e-4) center.addScaledVector(toCaster.normalize(), 0.9);
+      const rift = new THREE.Group();
+      rift.position.copy(center);
+      rift.lookAt(start.x, center.y, start.z);
+      rift.rotateZ([0.0, 0.55, -0.55, 0.0][comboIdx % 4]);
+      root.add(rift);
+
+      const H = comboIdx % 4 === 3 ? 1.75 : 1.45;
+      const W = H * 0.5;
+      const corners = [[0, H], [W, 0], [0, -H], [-W, 0]];
+      const pts = [];
+      for (let c = 0; c < 4; c++) {
+        const A = corners[c];
+        const B = corners[(c + 1) % 4];
+        const dx = B[0] - A[0];
+        const dy = B[1] - A[1];
+        const len = Math.hypot(dx, dy);
+        const nx = -dy / len;
+        const ny = dx / len;
+        for (let k = 0; k < 9; k++) {
+          const t = k / 9;
+          let off = k === 0 ? 0.05 : (k % 2 ? -1 : 1) * (0.025 + Math.random() * 0.06);
+          if (k === 3 || k === 6) off += 0.1 + Math.random() * 0.14; // gai nhọn chĩa ra
+          pts.push(new THREE.Vector2(A[0] + dx * t + nx * off, A[1] + dy * t + ny * off));
+        }
+      }
+      const shape = new THREE.Shape(pts);
+      const voidMat = new THREE.ShaderMaterial({
+        uniforms: { uTime: { value: 0 }, uW: { value: W }, uH: { value: H } },
+        vertexShader: `
+          varying vec2 vP;
+          void main() { vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+        `,
+        fragmentShader: `
+          uniform float uTime; uniform float uW; uniform float uH;
+          varying vec2 vP;
+          void main() {
+            float d = abs(vP.x) / uW + abs(vP.y) / uH;
+            float a = atan(vP.y, vP.x);
+            float swirl = sin(a * 5.0 + d * 14.0 - uTime * 9.0) * 0.5 + 0.5;
+            vec3 voidCol = vec3(0.004, 0.0, 0.012) + vec3(0.07, 0.015, 0.18) * swirl * smoothstep(0.45, 0.9, d);
+            vec3 col = mix(voidCol, vec3(0.5, 0.15, 1.2), smoothstep(0.88, 1.0, d));
+            col += vec3(0.3, 1.0, 1.4) * smoothstep(0.93, 1.05, d);
+            float stars = step(0.985, fract(sin(dot(floor(vP * 40.0), vec2(12.9898, 78.233))) * 43758.5453));
+            col += stars * (1.0 - d) * vec3(0.8, 0.7, 1.4);
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `,
+        side: THREE.DoubleSide,
+      });
+      const core = new THREE.Mesh(new THREE.ShapeGeometry(shape), voidMat);
+      const glow = new THREE.Mesh(
+        new THREE.ShapeGeometry(shape),
+        new THREE.MeshBasicMaterial({ color: 0x6a2cff, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
+      );
+      glow.scale.set(1.22, 1.12, 1);
+      glow.position.z = -0.02;
+      const edgePath = new THREE.CurvePath();
+      for (let k = 0; k < pts.length; k++) {
+        const p0 = pts[k];
+        const p1 = pts[(k + 1) % pts.length];
+        edgePath.add(new THREE.LineCurve3(new THREE.Vector3(p0.x, p0.y, 0.01), new THREE.Vector3(p1.x, p1.y, 0.01)));
+      }
+      const edgeCore = new THREE.Mesh(
+        new THREE.TubeGeometry(edgePath, pts.length * 2, 0.014, 4, true),
+        new THREE.MeshBasicMaterial({ color: new THREE.Color(0.85, 1.5, 1.9) })
+      );
+      const edgeHalo = new THREE.Mesh(
+        new THREE.TubeGeometry(edgePath, pts.length * 2, 0.045, 5, true),
+        new THREE.MeshBasicMaterial({ color: 0x9a5cff, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false })
+      );
+      const flash = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: this._glowTex, color: 0xc9a8ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false,
+      }));
+      flash.scale.set(3.2, 3.2, 1);
+      flash.position.z = -0.12; // sau mặt hư không → chỉ hắt sáng viền, lõi vẫn đen sâu
+      rift.add(glow, core, edgeCore, edgeHalo, flash);
+      rift.scale.set(0.05, 0.01, 1);
+
+      // mảnh vỡ không gian: thuỷ tinh đen ánh tím văng ra từ mép
+      const shardMat = new THREE.MeshStandardMaterial({ color: 0x1a0838, emissive: 0x7a3cff, emissiveIntensity: 1.4, metalness: 0.8, roughness: 0.2 });
+      const shards = [];
+      for (let i = 0; i < 12; i++) {
+        const p = pts[Math.floor(Math.random() * pts.length)];
+        const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.06, 0), shardMat);
+        m.scale.set(0.35, 1.6 + Math.random(), 0.18);
+        m.position.set(p.x, p.y, 0);
+        m.visible = false;
+        const out = new THREE.Vector3(p.x, p.y, (Math.random() - 0.5) * 0.6).normalize().multiplyScalar(2.2 + Math.random() * 2.5);
+        shards.push({ m, vel: out, spin: new THREE.Vector3(Math.random() * 12, Math.random() * 12, Math.random() * 12) });
+        rift.add(m);
+      }
+      const arcs = new THREE.Group();
+      rift.add(arcs);
+      const clearArcs = () => {
+        while (arcs.children.length) {
+          const g = arcs.children[0];
+          arcs.remove(g);
+          g.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+        }
+      };
+      // tia dẫn từ lòng bàn tay sét tới khe nứt
+      const leash = createThickLightningBolt(start, center, 0x9b6bff, 0.03, 0.45, 9, true);
+      root.add(leash);
+
+      const vfx = this;
+      let hit = false;
+      let arcTimer = 0;
+      const tOpen = 0.12, tHold = 0.42, tEnd = 0.58;
+      return this._add({
+        obj: root,
+        age: 0,
+        duration: tEnd + 0.05,
+        update(dt) {
+          const t = this.age;
+          voidMat.uniforms.uTime.value = t;
+          leash.visible = t < 0.1;
+          let sx, sy;
+          if (t < tOpen) {
+            const u = t / tOpen;
+            sy = easeOutBackLocal(u);
+            sx = 0.15 + 0.85 * Math.sqrt(u);
+            flash.material.opacity = u * 0.45;
+          } else if (t < tHold) {
+            const j = 1 + (Math.random() - 0.5) * 0.06;
+            sx = j; sy = 1;
+            flash.material.opacity = Math.max(0, 0.45 - (t - tOpen) * 3) + 0.08;
+            if (!hit) {
+              hit = true;
+              shards.forEach((s) => { s.m.visible = true; });
+              if (onHit) onHit();
+            }
+            arcTimer -= dt;
+            if (arcTimer <= 0) {
+              arcTimer = 0.05;
+              clearArcs();
+              for (let a = 0; a < 2; a++) {
+                const p0 = pts[Math.floor(Math.random() * pts.length)];
+                const p1 = pts[Math.floor(Math.random() * pts.length)];
+                arcs.add(createThickLightningBolt(new THREE.Vector3(p0.x, p0.y, 0.03), new THREE.Vector3(p1.x * 0.4, p1.y * 0.4, 0.05), 0x7fe6ff, 0.008, 0.22, 7, false));
+              }
+            }
+          } else {
+            const u = Math.min(1, (t - tHold) / (tEnd - tHold));
+            sx = 1 - u * u * (3 - 2 * u);
+            sy = 1 + u * 0.15;
+            flash.material.opacity = Math.sin(u * Math.PI) * 0.6;
+            if (u > 0.5) clearArcs();
+          }
+          rift.scale.set(Math.max(0.001, sx), Math.max(0.001, sy), 1);
+          if (hit) {
+            shards.forEach((s) => {
+              s.m.position.addScaledVector(s.vel, dt);
+              s.vel.multiplyScalar(Math.exp(-2.5 * dt));
+              s.m.rotation.x += s.spin.x * dt;
+              s.m.rotation.y += s.spin.y * dt;
+              s.m.rotation.z += s.spin.z * dt;
+            });
+            shardMat.opacity = 1;
+          }
         },
       });
     }
