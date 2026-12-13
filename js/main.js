@@ -38,6 +38,7 @@ const scene = new THREE.Scene();
 const pmrem = new THREE.PMREMGenerator(renderer);
 // IBL chỉ cho nhân vật & vũ khí: sàn đấu trường được dựng cho ánh sáng trực tiếp, env toàn cảnh làm nó cháy trắng
 const envMap = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+Game.envMap = envMap; // vfx.js dùng cho vật liệu nước/băng phản chiếu
 function applyEnv(obj, intensity = 0.6) {
   obj.traverse((o) => {
     const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];

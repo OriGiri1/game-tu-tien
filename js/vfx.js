@@ -4018,6 +4018,114 @@
       });
     }
 
+    /**
+     * THUỶ: mỗi đòn phóng 1 đầu rồng nước nhỏ (mõm, sừng, mắt phát sáng, bờm nước) + cổ ngắn tan thành dòng nước,
+     * lao thẳng tới địch rồi vỡ tung thành bọt nước.
+     */
+    _spawnWaterDragonHead(start, targetGetter, onHit, comboIdx) {
+      const root = new THREE.Group();
+      this.scene.add(root);
+      const waterMat = new THREE.MeshPhysicalMaterial({
+        color: 0x0e6fd8, emissive: 0x06348a, emissiveIntensity: 0.6, roughness: 0.08, metalness: 0.05,
+        clearcoat: 1.0, clearcoatRoughness: 0.05, transparent: true, opacity: 0.9,
+        envMap: Game.envMap || null, envMapIntensity: 0.55,
+      });
+      const foamMat = new THREE.MeshPhysicalMaterial({
+        color: 0x8fd2ff, emissive: 0x1f7fe0, emissiveIntensity: 0.2, roughness: 0.18, clearcoat: 1.0,
+        transparent: true, opacity: 0.92, envMap: Game.envMap || null, envMapIntensity: 0.45,
+      });
+      const dragon = new EasternDragon({
+        primaryColor: 0x2a9dff, bellyColor: 0xd8f6ff, hornColor: 0xbfeaff, eyeColor: 0xffffff,
+        scale: 0.36, segmentCount: 5, segSpacing: 0.42,
+      });
+      dragon.root.traverse((o) => {
+        if (!o.isMesh || !o.material) return;
+        const old = o.material;
+        if (old.isMeshStandardMaterial) {
+          const hex = old.color.getHex();
+          o.material = hex === 0xd8f6ff || hex === 0xbfeaff ? foamMat : waterMat;
+          old.dispose();
+        } else if (old.isMeshBasicMaterial && old.color.getHex() === 0xffffff) {
+          old.color.setRGB(1.8, 2.6, 3.0); // mắt rồng phát sáng HDR
+        }
+      });
+      // bờm nước: các vây nước cong vuốt ngược ra sau gáy
+      const maneShape = new THREE.Shape();
+      maneShape.moveTo(0, 0);
+      maneShape.quadraticCurveTo(0.12, 0.08, 0.05, 0.42);
+      maneShape.quadraticCurveTo(-0.02, 0.2, -0.06, 0.0);
+      const maneGeo = new THREE.ShapeGeometry(maneShape, 12);
+      const maneMat = new THREE.MeshPhysicalMaterial({
+        color: 0x7fd4ff, emissive: 0x1f7fe0, emissiveIntensity: 0.5, roughness: 0.1, transparent: true, opacity: 0.7,
+        side: THREE.DoubleSide, depthWrite: false,
+      });
+      const manes = [];
+      for (let k = 0; k < 7; k++) {
+        const a = -1.1 + (k / 6) * 2.2;
+        const m = new THREE.Mesh(maneGeo, maneMat);
+        m.position.set(Math.sin(a) * 0.32, 0.18 + Math.cos(a) * 0.1, -0.35);
+        m.rotation.set(-1.9, 0, -a * 0.9);
+        m.scale.setScalar(1.5 + (1 - Math.abs(a)) * 0.6);
+        dragon.headGroup.add(m);
+        manes.push(m);
+      }
+      root.add(dragon.root);
+      const trail = this._createTrail('water', 110, { mode: 2, coreHex: 0xe8fbff, edgeHex: 0x2a9dff });
+      root.add(trail.sys.points);
+
+      const tgt0 = targetGetter().clone();
+      const fwd = new THREE.Vector3().subVectors(tgt0, start);
+      const dist = Math.max(1.5, fwd.length());
+      fwd.normalize();
+      const side = new THREE.Vector3(fwd.z, 0, -fwd.x).multiplyScalar(comboIdx % 2 ? -1 : 1);
+      const flight = THREE.MathUtils.clamp(dist / 14, 0.22, 0.55);
+      const head = new THREE.Vector3();
+      const prev = start.clone();
+      const look = new THREE.Vector3();
+      const vfx = this;
+      let hit = false;
+      return this._add({
+        obj: root,
+        age: 0,
+        duration: flight + 0.6,
+        update(dt) {
+          const t = Math.min(1, this.age / flight);
+          const tgt = targetGetter();
+          const e = 1 - Math.pow(1 - t, 2.2); // phóng vút ra rồi lao thẳng
+          head.lerpVectors(start, tgt, e).addScaledVector(side, Math.sin(t * Math.PI) * 0.45).y += Math.sin(t * Math.PI) * 0.3;
+          look.subVectors(head, prev);
+          if (look.lengthSq() < 1e-7) look.copy(fwd);
+          look.normalize().multiplyScalar(2).add(head);
+          prev.copy(head);
+          const grow = hit ? Math.max(0.001, 1 - (this.age - flight) / 0.22) : Math.min(1, 0.35 + this.age / 0.1);
+          if (!hit) dragon.updatePose(head, look, grow, this.age * 2, 0.25 + t * 0.45);
+          else dragon.root.scale.setScalar(grow);
+          manes.forEach((m, i) => { m.rotation.z = (-1.1 + (i / 6) * 2.2) * -0.9 + Math.sin(this.age * 22 + i) * 0.15; });
+          if (!hit) {
+            // cổ rồng tan thành dòng nước + giọt bắn
+            trail.acc += dt * 260;
+            const n = Math.floor(trail.acc);
+            trail.acc -= n;
+            const tail = dragon._spinePoints[dragon._spinePoints.length - 1] || head;
+            vfx._emitTrail(trail, n, tail, 0.18, (v) => v.set(-fwd.x * 1.2 + (Math.random() - 0.5) * 0.9, (Math.random() - 0.3) * 0.9, -fwd.z * 1.2 + (Math.random() - 0.5) * 0.9), [0.2, 0.45], [0.22, 0.42]);
+          }
+          if (!hit && t >= 1) {
+            hit = true;
+            vfx._emitTrail(trail, 50, tgt, 0.3, (v) => {
+              const a = Math.random() * Math.PI * 2;
+              const s = 1.5 + Math.random() * 2.6;
+              v.set(Math.cos(a) * s, 0.8 + Math.random() * 2.4, Math.sin(a) * s);
+            }, [0.3, 0.55], [0.3, 0.6]);
+            vfx.spawnParticleBurst(tgt, 0x9fe6ff, 26, 5.5, 0.2, 0.55);
+            vfx.spawnShockwave(tgt, 0x2a9dff, 1.6, 0.35);
+            if (onHit) onHit();
+          }
+          vfx._tickTrail(trail, dt, 0.7, 2.2);
+          trail.st.forEach((p) => { p.vel.y -= 4.5 * dt; }); // giọt nước rơi theo trọng lực
+        },
+      });
+    }
+
     clearAll() {
       for (let i = 0; i < this.effects.length; i++) {
         this._disposeObject(this.effects[i].obj);

@@ -2420,62 +2420,85 @@
    * THỦY DPS: Tạo Kiếm Thủy Tinh Xanh Biển Bay Lơ Lửng (hướng mũi +Z để phóng thẳng vào địch!)
    */
   function buildFloatingWaterSword() {
+    // Kiếm thuỷ tinh biển: lưỡi 2 cạnh mặt vát thật (thuỷ tinh khúc xạ xanh biển), rãnh nước phát sáng,
+    // chắn kiếm hình sóng cuộn, chuôi quấn dây bạc, núm chuôi giọt nước. Mũi hướng +Z để lookAt/phóng thẳng.
     const sg = new THREE.Group();
-    const crystalMat = new THREE.MeshStandardMaterial({
-      color: 0x26b7ff,
-      emissive: 0x0b7be6,
-      emissiveIntensity: 0.95,
-      transparent: true,
-      opacity: 0.90,
-      roughness: 0.12,
-      metalness: 0.25,
+    const glassMat = new THREE.MeshPhysicalMaterial({
+      color: 0x8fdcff,
+      metalness: 0.0,
+      roughness: 0.04,
+      transmission: 1.0,
+      thickness: 0.25,
+      ior: 1.52,
+      attenuationColor: new THREE.Color(0x0b7be6),
+      attenuationDistance: 0.35,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.03,
+      emissive: 0x0a4f9a,
+      emissiveIntensity: 0.35,
     });
-    const coreMat = new THREE.MeshBasicMaterial({
-      color: 0xb8f8ff,
-      transparent: true,
-      opacity: 0.95,
-      blending: THREE.AdditiveBlending,
-    });
-    const hiltMat = new THREE.MeshStandardMaterial({
-      color: 0x0a3c70,
-      emissive: 0x1680d4,
-      emissiveIntensity: 0.55,
-      roughness: 0.25,
-      metalness: 0.65,
-    });
+    glassMat.userData.envIntensity = 1.6;
+    const silverMat = new THREE.MeshPhysicalMaterial({ color: 0xcfe6ff, metalness: 1.0, roughness: 0.18, clearcoat: 0.6 });
+    silverMat.userData.envIntensity = 1.3;
+    const wrapMat = new THREE.MeshStandardMaterial({ color: 0x0b2f5c, roughness: 0.55, metalness: 0.2 });
+    const channelMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 0.75, 1.15) });
+    const glintMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.7, 1.05, 1.25), transparent: true, opacity: 0.55 });
 
-    // Mũi kiếm hướng +Z để dễ lookAt(enemy) và phóng thẳng tới địch!
-    const blade = new THREE.Mesh(
-      createExtrudedBlade([
-        [-0.048, 0], [0.048, 0], [0.062, 0.72], [0, 1.24], [-0.062, 0.72],
-      ], 0.016, 0.007),
-      crystalMat
-    );
-    blade.rotation.x = Math.PI / 2;
-    const bladeCore = new THREE.Mesh(
-      createExtrudedBlade([
-        [-0.016, 0.06], [0.016, 0.06], [0.022, 0.74], [0, 1.15], [-0.022, 0.74],
-      ], 0.020, 0.003),
-      coreMat
-    );
-    bladeCore.rotation.x = Math.PI / 2;
+    const bladeGeo = createSharpBladeGeo({
+      length: 1.16, width: 0.13, thickness: 0.021, baseY: 0.02, curve: 0, taper: 0.28, tipStart: 0.8, doubleEdge: true, segments: 30,
+    });
+    const blade = new THREE.Mesh(bladeGeo, glassMat);
+    const channelPts = [];
+    for (let i = 0; i <= 12; i++) channelPts.push(bladeGeo.userData.spineAt(0.04 + (i / 12) * 0.78, new THREE.Vector3()));
+    const channel = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(channelPts), 32, 0.006, 6), channelMat);
+    const glintR = createBladeEdgeGlow(bladeGeo, 0.0028, glintMat, 0.05, 0.99);
+    const glintL = glintR.clone();
+    glintL.scale.x = -1;
+    const bladeGroup = new THREE.Group();
+    bladeGroup.add(blade, channel, glintR, glintL);
 
+    // Chắn kiếm: con sóng cuộn 2 bên (extrude cong) + ngọc nước giữa
+    const waveShape = new THREE.Shape();
+    waveShape.moveTo(-0.03, 0.0);
+    waveShape.quadraticCurveTo(-0.12, 0.0, -0.17, 0.06);
+    waveShape.quadraticCurveTo(-0.2, 0.11, -0.15, 0.115);
+    waveShape.quadraticCurveTo(-0.11, 0.1, -0.13, 0.07);
+    waveShape.quadraticCurveTo(-0.08, 0.05, -0.03, 0.045);
+    waveShape.lineTo(0.03, 0.045);
+    waveShape.quadraticCurveTo(0.08, 0.05, 0.13, 0.07);
+    waveShape.quadraticCurveTo(0.11, 0.1, 0.15, 0.115);
+    waveShape.quadraticCurveTo(0.2, 0.11, 0.17, 0.06);
+    waveShape.quadraticCurveTo(0.12, 0.0, 0.03, 0.0);
+    waveShape.closePath();
     const guard = new THREE.Mesh(
-      createExtrudedBlade([
-        [-0.17, 0.02], [-0.05, 0.10], [0.05, 0.10], [0.17, 0.02], [0.08, -0.04], [-0.08, -0.04],
-      ], 0.024, 0.006),
-      hiltMat
+      new THREE.ExtrudeGeometry(waveShape, { depth: 0.03, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.005, bevelSegments: 3, curveSegments: 10 }),
+      silverMat
     );
-    guard.rotation.x = Math.PI / 2;
+    guard.geometry.translate(0, -0.03, -0.015);
+    const gem = new THREE.Mesh(new THREE.SphereGeometry(0.026, 20, 14), glassMat);
+    gem.scale.set(1, 1.3, 0.7);
+    gem.position.y = 0.0;
 
-    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.024, 0.26, 8), hiltMat);
-    grip.rotation.x = Math.PI / 2;
-    grip.position.z = -0.15;
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.022, 0.24, 16), wrapMat);
+    grip.position.y = -0.15;
+    const wrapPts = [];
+    for (let i = 0; i <= 60; i++) {
+      const t = i / 60;
+      const a = t * Math.PI * 14;
+      wrapPts.push(new THREE.Vector3(Math.cos(a) * 0.022, -0.265 + t * 0.23, Math.sin(a) * 0.022));
+    }
+    const wrap = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(wrapPts), 180, 0.0035, 5), silverMat);
+    const pommel = new THREE.Mesh(new THREE.SphereGeometry(0.03, 20, 14), glassMat);
+    pommel.scale.set(1, 1.5, 1);
+    pommel.position.y = -0.3;
+    const pommelCap = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.006, 8, 20), silverMat);
+    pommelCap.rotation.x = Math.PI / 2;
+    pommelCap.position.y = -0.275;
 
-    const ringHalo = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.012, 6, 18), coreMat);
-    ringHalo.position.z = 0.05;
-
-    sg.add(blade, bladeCore, guard, grip, ringHalo);
+    const sword = new THREE.Group();
+    sword.add(bladeGroup, guard, gem, grip, wrap, pommel, pommelCap);
+    sword.rotation.x = Math.PI / 2; // trục +Y của kiếm → +Z
+    sg.add(sword);
     return sg;
   }
 
